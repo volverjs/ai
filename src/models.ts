@@ -31,6 +31,14 @@ export const models = {
         dtype: 'fp32',
         devices: ['webgpu', 'wasm'],
     },
+    'BritishWerewolf/U-2-Netp': {
+        task: 'background-removal',
+        revision: '7112208dbac3a3642496c8d54e2f0f9bb3dc1dc8',
+        license: 'Apache-2.0',
+        weightsBytes: 4574861,
+        dtype: 'fp32',
+        devices: ['wasm'],
+    },
     'briaai/RMBG-1.4': {
         task: 'background-removal',
         revision: 'da1d078376e6691105a5530a374a010627fc60b5',

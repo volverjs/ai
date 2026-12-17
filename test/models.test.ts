@@ -27,6 +27,16 @@ describe('model catalog and device selection', () => {
         translator.terminate()
     })
 
+    it('keeps the general-purpose U-2-Netp model on WASM without changing portrait defaults', async () => {
+        const id = 'BritishWerewolf/U-2-Netp'
+        const requestAdapter = vi.fn().mockResolvedValue({})
+        vi.stubGlobal('navigator', { gpu: { requestAdapter } })
+        expect(await loadOptions(id)).toEqual({ revision: models[id].revision, device: 'wasm', dtype: 'fp32' })
+        expect((await getInferenceCapabilities(id, 'webgpu')).device).toBeNull()
+        expect(requestAdapter).not.toHaveBeenCalled()
+        await expect(getTranslationCapabilities({ from: 'en', to: 'it', model: id })).resolves.toMatchObject({ provider: null })
+    })
+
     it('checks adapters and rejects forced WebGPU for WASM-only models', async () => {
         const requestAdapter = vi.fn().mockResolvedValue({})
         vi.stubGlobal('navigator', { gpu: { requestAdapter } })

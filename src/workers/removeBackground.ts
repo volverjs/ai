@@ -18,6 +18,10 @@ const init = async (options: RemoveBackgroundInitEvent) => {
     processor = await AutoImageProcessor.from_pretrained(id, { revision: runtime.revision })
     model = await AutoModel.from_pretrained(id, {
         ...runtime,
+        // WebGPU's automatic layout can introduce holes in MODNet's foreground.
+        session_options: id === 'Xenova/modnet' && runtime.device === 'webgpu'
+            ? { executionProviders: [{ name: 'webgpu', preferredLayout: 'NCHW' }] }
+            : undefined,
         progress_callback: reportProgress,
     })
 
@@ -30,7 +34,8 @@ const predict = async ({ url, config, key, render }: RemoveBackgroundPredictEven
     if (!active.has(key)) {
         return
     }
-    const { pixel_values } = await processor(image)
+    // The processor converts its input to RGB in place. Keep the original RGBA for compositing.
+    const { pixel_values, reshaped_input_sizes } = await processor(image.clone())
     if (!active.has(key)) {
         return
     }
@@ -40,7 +45,13 @@ const predict = async ({ url, config, key, render }: RemoveBackgroundPredictEven
         return
     }
     const alpha = result[outputNames[0]][0]
-    const mask = await RawImage.fromTensor(alpha.mul(255).to('uint8')).resize(image.width, image.height)
+    let matte = RawImage.fromTensor(alpha.mul(255).to('uint8'))
+    if (processor.do_pad) {
+        // U²-Netp adds padding on the right and bottom. RawImage.crop includes both endpoints.
+        const [height, width] = reshaped_input_sizes[0]
+        matte = await matte.crop([0, 0, width - 1, height - 1])
+    }
+    const mask = await matte.resize(image.width, image.height)
     // In-flight GPU work cannot be interrupted. Do not paint a cancelled prediction.
     if (!active.has(key)) {
         return
@@ -51,7 +62,8 @@ const predict = async ({ url, config, key, render }: RemoveBackgroundPredictEven
 
     const pixelData = ctx.getImageData(0, 0, image.width, image.height)
     for (let i = 0; i < mask.data.length; ++i) {
-        pixelData.data[4 * i + 3] = mask.data[i]
+        // A mask must not make already transparent source pixels opaque.
+        pixelData.data[4 * i + 3] *= mask.data[i] / 255
     }
     ctx.putImageData(pixelData, 0, 0)
     const outputBlob = await canvas.convertToBlob(config)

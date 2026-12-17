@@ -43,3 +43,17 @@ All notable changes to this project will be documented in this file.
 - The multilingual translator uses the 202 language codes supported by the selected NLLB model, including Korean and Santali in Bengali script.
 - Superseded translations and cancelled images no longer replace newer results. Overlapping image requests each return their own file, but only the latest rendering request updates the canvas.
 - The examples wait for a user action before loading models. Caption generation is optional and stops when the selected image changes.
+
+## 0.1.1 - 2026-12-17
+
+### Added
+
+- Select `BritishWerewolf/U-2-Netp` for people, pets and objects. This 4.6 MB model runs on WebAssembly and is now used in the playground. MODNet remains the default for portraits in the library.
+- Compare the original photo with the cutout on transparent, white or black backgrounds. The playground downloads the transparent PNG regardless of the preview color.
+- Copy code examples directly from the documentation. Long lines scroll inside the code block on small screens.
+
+### Fixed
+
+- MODNet no longer leaves holes in the foreground on affected WebGPU devices.
+- Background removal preserves transparency in the original image.
+- Code examples now align the first line with the rest of the block.
