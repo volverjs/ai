@@ -8,7 +8,12 @@ const assetRoot = (base: string) => {
     if (!base.trim() || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || /[?#]/.test(url.href)) {
         throw new TypeError('Asset roots must be HTTP(S) directories without credentials, queries or fragments')
     }
-    return `${url.href.replace(/\/+$/, '')}/`
+    const href = url.href
+    let end = href.length
+    while (href[end - 1] === '/') {
+        end--
+    }
+    return `${href.slice(0, end)}/`
 }
 
 export const configureModelSource = (revision?: string, base?: string) => {

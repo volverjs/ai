@@ -56,7 +56,7 @@ describe('model catalog and device selection', () => {
         const { env } = await import('@huggingface/transformers')
         const runtime = await loadOptions(translation, {
             modelBaseUrl: 'https://models.example.org/local',
-            wasmBaseUrl: 'https://models.example.org/ort/',
+            wasmBaseUrl: 'https://models.example.org/ort////',
         })
         expect(runtime).toEqual({ revision: models[translation].revision, dtype: 'q8', device: 'wasm' })
         expect(env.remoteHost).toBe('https://models.example.org/local/')

@@ -40,13 +40,13 @@ const loadYaml = ref(false)
             <p v-if="probeError" role="alert">
                 {{ probeError }}
             </p>
-            <p v-else-if="!choice" role="status">
+            <output v-else-if="!choice" class="block">
                 Checking browser support...
-            </p>
+            </output>
             <PjTranslatorProviderExample v-else-if="choice.provider" :choice />
-            <p v-else role="status">
+            <output v-else class="block">
                 Browser translation is {{ choice.native }}. No automatic fallback is available.
-            </p>
+            </output>
             <div class="preflight">
                 <h3>Multilingual translator</h3>
                 <p>

@@ -20,7 +20,10 @@ export class Translator extends WorkerProxy {
     }
 
     get provider(): TranslationEngine | undefined {
-        return this.transformers ? 'transformers' : this.native ? 'native' : undefined
+        if (this.transformers) {
+            return 'transformers'
+        }
+        return this.native ? 'native' : undefined
     }
 
     private attachTransformers() {

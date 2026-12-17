@@ -22,7 +22,7 @@ const { x, y } = useDropdownVirtualElement(dropdownEl)
 const onContextmenu = (event: MouseEvent) => {
     const selection = window.getSelection()?.toString()
     if (selection) {
-        execute(selection)
+        void execute(selection)
         x.value = event.pageX
         y.value = event.pageY
         event.preventDefault()

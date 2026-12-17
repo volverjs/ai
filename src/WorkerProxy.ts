@@ -9,8 +9,8 @@ type Callback<T> = {
 
 export class WorkerProxy<T = string> {
     private _state: 'idle' | 'loading' | 'ready' | 'closed' = 'idle'
-    private _callbacks = new Map<WorkerStatus, Set<Callback<T>>>()
-    private _pending = new Set<(event: WorkerOutputEvent<T>) => void>()
+    private readonly _callbacks = new Map<WorkerStatus, Set<Callback<T>>>()
+    private readonly _pending = new Set<(event: WorkerOutputEvent<T>) => void>()
 
     private _worker?: Worker
 
@@ -50,7 +50,7 @@ export class WorkerProxy<T = string> {
         return this._pending.size > 0
     }
 
-    private _onMessage = (event: MessageEvent<WorkerOutputEvent<T>>) => this.publish(event.data)
+    private readonly _onMessage = (event: MessageEvent<WorkerOutputEvent<T>>) => this.publish(event.data)
 
     protected publish(data: WorkerOutputEvent<T>) {
         if (this.terminated) {
@@ -65,18 +65,20 @@ export class WorkerProxy<T = string> {
         this._dispatch(data)
     }
 
-    private _onError = (event: ErrorEvent) => {
+    private readonly _onError = (event: ErrorEvent) => {
         this._close(event.error ?? new Error(event.message || 'Worker failed'))
     }
 
-    private _onMessageError = () => {
+    private readonly _onMessageError = () => {
         this._close(new DOMException('Cannot deserialize worker message', 'DataCloneError'))
     }
 
     private _dispatch(data: WorkerOutputEvent<T>) {
         const callbacks = this._callbacks.get(data.status)
+        // Snapshot both sets: a handler can synchronously start a new request.
         const subscribers = callbacks ? [...callbacks] : []
-        for (const receive of [...this._pending]) {
+        const pending = [...this._pending]
+        for (const receive of pending) {
             receive(data)
         }
         for (const callback of subscribers) {

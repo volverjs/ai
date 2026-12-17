@@ -70,7 +70,7 @@ export const useRemoveBackground = (config: ImageOptions & { global?: boolean } 
                 onMounted(() => execute())
             }
             else {
-                execute()
+                void execute()
             }
         }
         return { ...state, ...operation, resultUrl, execute }

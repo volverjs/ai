@@ -6,6 +6,7 @@ import { PrismEditor } from 'vue-prism-editor'
 import { parse, stringify } from 'yaml'
 import yamlExample from '@/assets/yaml/example.yaml?raw'
 import PjProgress from '@/components/PjProgress.vue'
+import { useExampleClipboard } from '@/composables/useExampleClipboard'
 import { useTranslator } from '~/vue'
 import 'prismjs/components/prism-yaml'
 import 'vue-prism-editor/dist/prismeditor.min.css'
@@ -30,6 +31,14 @@ const yamlResult = computed(() => {
         return ''
     }
 })
+const parseMessages = (source: string): Map<string, string> => {
+    const data = parse(source, { mapAsMap: true })
+    if (!(data instanceof Map) || [...data].some(([key, value]) => typeof key !== 'string' || typeof value !== 'string')) {
+        throw new TypeError('This example requires a flat YAML mapping of strings.')
+    }
+    return data
+}
+
 const isLoading = ref(false)
 watch(yamlSource, (source, _, onCleanup) => {
     errorMessage.value = ''
@@ -43,10 +52,7 @@ watch(yamlSource, (source, _, onCleanup) => {
     const { signal } = controller
     const timeout = setTimeout(async () => {
         try {
-            const data = parse(source, { mapAsMap: true })
-            if (!(data instanceof Map) || [...data].some(([key, value]) => typeof key !== 'string' || typeof value !== 'string')) {
-                throw new TypeError('This example requires a flat YAML mapping of strings.')
-            }
+            const data = parseMessages(source)
             for (const key of translated.keys()) {
                 if (!data.has(key)) {
                     translated.delete(key)
@@ -82,16 +88,9 @@ watch(yamlSource, (source, _, onCleanup) => {
 }, { immediate: true })
 const highlighter = (code: string) => highlight(code, languages.yaml, 'yaml')
 
-const onClickPaste = () => {
-    navigator.clipboard.readText().then((clipText) => {
-        yamlSource.value = clipText
-    })
-}
+const { clipboardError, onClickPaste, onClickCopy } = useExampleClipboard(yamlSource, yamlResult)
 const onClickClear = () => {
     yamlSource.value = ''
-}
-const onClickCopy = () => {
-    navigator.clipboard.writeText(yamlResult.value)
 }
 </script>
 
@@ -123,6 +122,9 @@ const onClickCopy = () => {
             <VvButton modifiers="action" icon="akar-icons:copy" label="Copy" :disabled="isLoading || !!errorMessage || !yamlResult" @click="onClickCopy" />
         </div>
     </div>
+    <p v-if="clipboardError" role="alert">
+        {{ clipboardError }}
+    </p>
     <p v-if="errorMessage" role="alert">
         {{ errorMessage }}
     </p>

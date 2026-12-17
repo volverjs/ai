@@ -60,11 +60,11 @@ export const useTranslator = (config: TranslationOptions & { global?: boolean, a
             if (unref(text)) {
                 timeout = setTimeout(execute, debounce)
             }
-            reset()
+            void reset()
         }, { flush: 'sync' })
         onScopeDispose(() => clearTimeout(timeout))
         if (immediate) {
-            execute()
+            void execute()
         }
         return { ...state, ...operation, execute, cancel }
     }

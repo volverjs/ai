@@ -36,7 +36,7 @@ const browserPair = ({ from, to }: TranslationPair): BrowserPair => ({ sourceLan
 
 export class NativeTranslationProvider {
     private session?: BrowserSession
-    private lifetime = new AbortController()
+    private readonly lifetime = new AbortController()
 
     static async availability(pair: TranslationPair): Promise<TranslationCapabilities['native']> {
         if (blocked()) {

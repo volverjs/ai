@@ -3,6 +3,7 @@ import { VvButton, VvButtonGroup, VvTextarea } from '@volverjs/ui-vue/components
 import { ref } from 'vue'
 import PjLanguageSelector from '@/components/PjLanguageSelector.vue'
 import PjProgress from '@/components/PjProgress.vue'
+import { useExampleClipboard } from '@/composables/useExampleClipboard'
 import { useTranslator } from '~/vue'
 
 const text = ref(`Imagine there's no heaven, it's easy if you try, no hell below us, above us, only sky.`)
@@ -19,14 +20,7 @@ const { result, isLoading, progress, error } = translate(text, {
 const onClickClear = () => {
     text.value = ''
 }
-const onClickPaste = () => {
-    navigator.clipboard.readText().then((clipText) => {
-        text.value = clipText
-    })
-}
-const onClickCopy = () => {
-    navigator.clipboard.writeText(result.value)
-}
+const { clipboardError, onClickPaste, onClickCopy } = useExampleClipboard(text, result)
 const onClickLanguageSwitch = () => {
     const temp = from.value
     from.value = to.value
@@ -53,6 +47,9 @@ const onClickLanguageSwitch = () => {
             <VvButton modifiers="action" icon="akar-icons:copy" label="Copy" :disabled="isLoading || !!error || !result" @click="onClickCopy" />
         </div>
     </div>
+    <p v-if="clipboardError" role="alert">
+        {{ clipboardError }}
+    </p>
     <p v-if="error" role="alert">
         {{ error.message }}
     </p>

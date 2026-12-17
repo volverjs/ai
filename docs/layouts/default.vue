@@ -122,7 +122,10 @@ const packageVersion = __PACKAGE_VERSION__
                 class="off-canvas min-h-0"
                 :class="{ 'off-canvas--open': isAsideOpen }"
             >
-                <div
+                <button
+                    v-if="isAsideOpen"
+                    type="button"
+                    aria-label="Close navigation"
                     class="off-canvas__overlay"
                     @click.stop="toggleAside()"
                 />

@@ -73,6 +73,7 @@ export const getInferenceCapabilities = async (id: string, requested: RuntimeOpt
             webgpu = false
         }
     }
-    const device = webgpu ? 'webgpu' : requested !== 'webgpu' && wasm ? 'wasm' : null
+    const fallback = requested !== 'webgpu' && wasm ? 'wasm' : null
+    const device = webgpu ? 'webgpu' : fallback
     return { model, device, wasm, webgpu } as const
 }

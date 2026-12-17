@@ -168,8 +168,8 @@ const onDrop = (event: DragEvent) => {
     <div v-if="selectedUrl">
         <p>Experimental captions use Florence-2 and require WebGPU and a separate download of about 1.1 GB.</p>
         <VvButton label="Generate caption" :loading="captionLoading" :disabled="isLoading || captionLoading" @click="describeImage" />
-        <p v-if="caption" role="status">
+        <output v-if="caption" class="block">
             {{ caption }}
-        </p>
+        </output>
     </div>
 </template>
