@@ -76,7 +76,8 @@ const selectSample = (sample: typeof samples[number]) => {
 
 <template>
     <div class="cutout">
-        <input ref="input" class="none" type="file" name="photo" accept="image/jpeg,image/png,image/webp" @change="onChange">
+        <label for="cutout-photo" class="cutout__label">Photo for background removal</label>
+        <input id="cutout-photo" ref="input" class="none" type="file" name="photo" accept="image/jpeg,image/png,image/webp" @change="onChange">
         <div class="cutout__workspace">
             <div class="min-w-0">
                 <div
@@ -101,14 +102,17 @@ const selectSample = (sample: typeof samples[number]) => {
                     </div>
                     <template v-else>
                         <div class="cutout__toolbar flex flex-wrap items-center justify-between gap-sm">
-                            <div v-if="resultUrl" class="cutout__switch" role="group" aria-label="Image view">
+                            <fieldset v-if="resultUrl" class="cutout__switch">
+                                <legend class="cutout__label">
+                                    Image view
+                                </legend>
                                 <button type="button" :aria-pressed="showOriginal" @click="showOriginal = true">
                                     Original
                                 </button>
                                 <button type="button" :aria-pressed="!showOriginal" @click="showOriginal = false">
                                     Cutout
                                 </button>
-                            </div>
+                            </fieldset>
                             <span v-else class="truncate text-14 font-semibold">{{ photo.name }}</span>
                             <VvButton icon="close" label="Clear" modifiers="action-quiet" @click="photo = undefined" />
                         </div>
@@ -129,8 +133,11 @@ const selectSample = (sample: typeof samples[number]) => {
                             <VvButton icon="reload" modifiers="secondary" label="Retry" @click="execute()" />
                         </div>
                         <div v-else-if="resultUrl" class="cutout__toolbar flex flex-wrap items-center justify-between gap-sm">
-                            <div class="flex items-center gap-sm" role="group" aria-label="Preview background">
-                                <span class="text-14 text-word-2">Preview</span>
+                            <fieldset class="flex items-center gap-sm">
+                                <legend class="cutout__label">
+                                    Preview background
+                                </legend>
+                                <span class="text-14 text-word-2" aria-hidden="true">Preview</span>
                                 <button
                                     v-for="color in ['transparent', 'white', 'black']" :key="color"
                                     type="button" class="cutout__swatch" :data-bg="color"
@@ -138,7 +145,7 @@ const selectSample = (sample: typeof samples[number]) => {
                                     :aria-pressed="!showOriginal && background === color"
                                     @click="background = color; showOriginal = false"
                                 />
-                            </div>
+                            </fieldset>
                             <span class="text-12 text-word-2">{{ dimensions }}</span>
                         </div>
                     </template>
@@ -179,6 +186,15 @@ const selectSample = (sample: typeof samples[number]) => {
 <style scoped lang="scss">
 .cutout {
     container-type: inline-size;
+
+    &__label {
+        position: absolute;
+        width: var(--spacing-px);
+        height: var(--spacing-px);
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
 
     &__workspace {
         display: grid;
