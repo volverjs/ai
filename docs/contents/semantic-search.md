@@ -1,0 +1,253 @@
+---
+index: 3
+section: Get Started
+title: Semantic search
+description: 'Find related records in a local collection even when a query uses different words or another language.'
+---
+
+### Choose an embedding model
+
+`Xenova/paraphrase-multilingual-MiniLM-L12-v2` supports Italian and English. Its quantized weights and tokenizer total about 135 MB. For English-only collections, `Xenova/all-MiniLM-L6-v2` needs about 24 MB. Both run in a WebAssembly worker and produce 384-dimensional vectors using mean pooling and L2 normalization. Vectors from different models are not interchangeable.
+
+Creating an `Embedding` starts a worker. The first call to `init`, `embed`, or a non-empty `index` starts loading model assets. Ask before downloading. Input text is processed locally. Set `modelBaseUrl` and `wasmBaseUrl` to serve the assets yourself.
+
+### Index and search
+
+```typescript
+import { Embedding, SemanticSearch } from '@volverjs/ai'
+
+const encoder = new Embedding({
+    model: 'Xenova/paraphrase-multilingual-MiniLM-L12-v2'
+})
+const records = [
+    { id: 1, title: 'Rimborso di un ordine' },
+    { id: 2, title: 'Cambiare la password' }
+]
+const index = new SemanticSearch<typeof records[number]>(encoder)
+const controller = new AbortController()
+
+try {
+    await index.index(records, {
+        id: 'id',
+        fields: ['title'],
+        signal: controller.signal,
+        onIndexProgress: ({ processed, total }) => {
+            console.log(processed, total)
+        }
+    })
+    const results = await index.search('How do I get my money back?', {
+        topK: 1
+    })
+    console.log(results[0]?.item.title)
+}
+finally {
+    index.clear()
+    encoder.terminate()
+}
+```
+
+IDs must be unique, finite numbers or non-empty strings. The index sends only the selected text and number fields to the encoder, joined with newlines in the specified order. A record without searchable text fails validation before downloading anything. Use short records: the model truncates long input. Treat records as immutable until the next successful update.
+
+`search` returns `{ id, item, score }` hits in descending score order. Ties follow input order. `topK` defaults to 5. Use `minScore` between -1 and 1 to filter the final score in each mode. Scores are not probabilities. An empty index or blank query returns an empty list without running inference.
+
+### Hybrid and keyword search
+
+```typescript
+const hits = await index.search('bike helmet VR-88', {
+    mode: 'hybrid',
+    semanticWeight: 0.65,
+    topK: 3
+})
+const { hybrid, semantic, keyword } = await index.compare('VR-88')
+```
+
+- `semantic` (default): cosine similarity between normalized embeddings.
+- `keyword`: exact whole terms, ignoring case and accents. Only matching items are returned. This mode does not encode the query. The shared index still requires document embeddings when built without a cache hit.
+- `hybrid`: `semanticWeight * cosine + (1 - semanticWeight) * keywordScore`. The default weight is 0.65. Set it to 0 for keyword-only results or 1 for semantic-only results. Intermediate weights can return a semantic match without word overlap. Fusion runs on the full collection before selecting the best results.
+
+The keyword score is the fraction of distinct query terms present, weighted by `1 + log((N + 1) / (df + 1))`. `N` is the record count and `df` is the number of records containing the term. Missing words count in the denominator. Identifiers such as `VR-88`, `AC/771`, `USB_H42` and `2.1` stay whole. The ID is only searchable if you also include it in `fields`. Keyword postings are rebuilt from those fields in memory, never persisted.
+
+`compare` returns all three lists using a single query embedding. In Vue, `compare` populates `comparison` and sets `results` to the hybrid list. It shares cancellation and latest-query handling with `search`.
+
+### Query normalization
+
+`search` and `compare` accept `queryNormalization`. The same option is available in `useSemanticSearch` calls and in the `useSemanticCombobox` configuration.
+
+- `auto` (default) trims the query, normalizes Unicode to NFC, collapses whitespace and lowercases ordinary words. It preserves the case of tokens containing digits, `_`, `@`, `/`, `-` or a lowercase letter followed by an uppercase letter. Examples include `AX-204`, `USB_H42` and `iPhone`.
+- `preserve` only trims the ends. Use it when the encoder needs the original spelling, for example for proper names, acronyms or case-sensitive identifiers.
+- `lowercase` normalizes spacing and Unicode as above, then lowercases the entire query, including codes.
+
+```typescript
+const names = await index.search('Orion Vale', { queryNormalization: 'preserve' })
+```
+
+Keyword matching remains insensitive to case and accents in all modes. Normalization affects neither displayed text nor document embeddings. You can switch policies without rebuilding an index. The combobox reuses the last search when different spellings normalize to the same query.
+
+### Incremental indexing
+
+After `index` or `importIndex`, choose the form that matches your data source:
+
+```typescript
+// Full collection: omitted IDs disappear, ties follow this order.
+await index.index(records, { id: 'id', fields: ['title'] })
+
+// Change set: upserts are full records, not partial field patches.
+await index.update({
+    upsert: [{ id: 1, title: 'Rimborso e resi' }],
+    remove: [2]
+})
+console.log(index.indexStats) // { encoded: 1, reused: 0 }
+```
+
+Both paths reuse vectors when the ID (including its type), projected text, field selection and encoder are unchanged. Metadata-only edits and reordering do not require inference. Term postings update when text changes. A full collection still requires a scan. `update` preserves existing positions, appends new IDs and ignores absent removals. Duplicate upserts or an ID present in both lists reject the operation. Pass `rebuild: true` to `index` to bypass reuse.
+
+`indexStats` describes the last completed operation. `onIndexProgress` counts reused records as processed. Await consecutive changes: a new operation supersedes any pending one and starts from the last committed collection. A failed or cancelled operation keeps the previous index, including its keyword matches.
+
+### Precompile and export
+
+To avoid document inference on every client, export a built index once. With Web Crypto available, `await index.exportIndex()` returns an `ArrayBuffer` suitable for a `Blob` or a file. An export captures the last complete snapshot and rejects if that snapshot is cleared or replaced during serialization.
+
+The repository also includes an offline Node build script. From a checkout, run `pnpm install --frozen-lockfile` and `pnpm build`. Prepare a local model mirror as described in `test/SEMANTIC_SEARCH.md`. Use a JSON array with the same IDs and projected content as the client.
+
+```bash
+pnpm precompile:search --mirror ./models --input ./products.json \
+    --output ./products.vvai --id id --field title --field description
+```
+
+The script defaults to multilingual MiniLM. Use `--model Xenova/all-MiniLM-L6-v2` for the English model. For incremental builds, add `--previous ./products.vvai` and choose a new output path. The script refuses to overwrite an existing file. The Node encoder uses local assets only and loads lazily when embeddings are missing. It is not a browser dependency.
+
+On the client, load the matching records separately. Metadata can differ, and records can arrive in a different order. The current record order breaks ties.
+
+```typescript
+import { Embedding, SemanticSearch } from '@volverjs/ai'
+
+const encoder = new Embedding({
+    model: 'Xenova/paraphrase-multilingual-MiniLM-L12-v2'
+})
+const index = new SemanticSearch<typeof products[number]>(encoder)
+const response = await fetch('/products.vvai')
+if (!response.ok) {
+    throw new Error('Cannot load the product index')
+}
+await index.importIndex(await response.arrayBuffer(), products, {
+    id: 'id',
+    fields: ['title', 'description']
+})
+const exact = await index.search('AX-204', { mode: 'keyword' })
+```
+
+Import accepts an `ArrayBuffer` or `Uint8Array` (including Node buffers). By default it rejects stale records, mismatched encoders or fields, invalid vectors and corrupted files with `InvalidIndexError`, without invoking the encoder. Use `allowUpdates: true` only if you explicitly want to reconcile a changed collection and allow inference for missing records. The model and fields must still match. Both import and export accept an `AbortSignal` through `signal`.
+
+For a custom `EmbeddingSource`, provide a stable `indexIdentity` (defaults to `cacheIdentity`) and the expected `dimensions`. An anonymous in-memory source must keep the same encoder throughout its lifetime. If the model or preprocessing changes, change the identity and reindex, or create a new instance. To pair a Node embedding pipeline with the built-in browser worker, use `embeddingIdentity(model)` from `@volverjs/ai` only with the same catalog model, pinned revision, dtype, pooling and normalization. The portable identity intentionally does not depend on the deployment URL or device.
+
+Files contain per-record SHA-256 fingerprints and float vectors, not record IDs, raw text, query history or model weights. They are **not encrypted**. Embeddings can disclose information and guessed records can be checked against fingerprints. The checksum detects corruption, not malicious replacements. Serve trusted files with the same access controls as the data. Import and export require Web Crypto (HTTPS or localhost in a browser).
+
+### Cancellation and ownership
+
+Indexing uses batches of 8 records by default. Choose `batchSize` between 1 and 16. Call `controller.abort()` to stop waiting for the current batch and prevent subsequent batches. A newer build supersedes an older build. Failed or cancelled builds never replace the last complete index. A successful replacement or `clear()` cancels searches on the old snapshot.
+
+The index holds the original records and vectors in memory. `vectorBytes` counts the vector buffers, not the model or the browser's total memory. `clear()` releases the records and vectors, not the worker or browser model cache. The encoder can serve multiple independent indexes. Call `terminate()` when its last owner is done.
+
+### Vue
+
+```markup
+<script setup lang="ts">
+import { useSemanticSearch } from '@volverjs/ai/vue'
+
+const records = [
+    { id: 1, title: 'Rimborso di un ordine' },
+    { id: 2, title: 'Cambiare la password' }
+]
+const { index, search, results, isIndexing, size, clear } =
+    useSemanticSearch<typeof records[number]>({
+        model: 'Xenova/paraphrase-multilingual-MiniLM-L12-v2'
+    })
+</script>
+
+<template>
+    <button :disabled="isIndexing"
+        @click="index(records, { id: 'id', fields: ['title'] })">
+        Build local index (135 MB on first use)
+    </button>
+    <button :disabled="!size" @click="search('refund')">Search</button>
+    <button @click="clear()">Clear</button>
+    <p v-for="hit in results" :key="hit.id">{{ hit.item.title }}</p>
+</template>
+```
+
+`useSemanticSearch` exposes `index`, `update`, `importIndex`, `exportIndex` and a reactive `indexStats`. Index builds, imports and updates share `cancelIndex`, `indexProgress` and `indexError`. Queries share `cancelSearch` and `searchError`. The latest operation in each group wins. Failed or cancelled operations in those groups resolve to `undefined`. `exportIndex` returns a separate promise that rejects on failure. With `global: true`, matching scopes share the model worker but never the indexed records. Leaving the last scope terminates the worker.
+
+### Searchable combobox
+
+`useSemanticCombobox` works with the async filter of `VvCombobox` without importing `@volverjs/ui-vue` into the AI library. Start with a flat list of products. Use the same ID ref for `selected` and `v-model` so that matching labels survive a new search. For `multiple`, supply an array of IDs.
+
+```markup
+<script setup lang="ts">
+import { useSemanticCombobox } from '@volverjs/ai/vue'
+import { VvButton, VvCombobox } from '@volverjs/ui-vue/components'
+import { ref } from 'vue'
+
+const products = [{ id: 'p1', title: 'Casco da bici', sku: 'VR-88' }]
+const productId = ref<string>()
+const {
+    options, searchFunction, setItems, enableSemantic, disableSemantic,
+    semanticEnabled, isIndexing, isSearching, indexError, searchError
+} = useSemanticCombobox<typeof products[number]>({
+    model: 'Xenova/paraphrase-multilingual-MiniLM-L12-v2',
+    id: 'id',
+    fields: ['title', 'sku'],
+    selected: productId,
+    topK: 10,
+    minLength: 3
+})
+setItems(products)
+</script>
+
+<template>
+    <VvCombobox
+        v-model="productId" name="product" label="Product" searchable
+        value-key="id" label-key="title" :debounce-search="250"
+        :options="options" :search-function="searchFunction" :loading="isSearching"
+    />
+    <VvButton v-if="semanticEnabled || isIndexing" label="Use keywords only" @click="disableSemantic" />
+    <VvButton v-else label="Enable hybrid search (135 MB plus runtime)" @click="enableSemantic" />
+    <p v-if="indexError || searchError" role="alert">Using keywords only.</p>
+</template>
+```
+
+`setItems` prepares keyword results without requesting the model. Alternatively, `await importIndex(bytes, products)` loads a matching precompiled index in keyword mode. `enableSemantic()` builds missing vectors or enables the imported vectors. Only an eligible query then needs the query encoder. `index(products)` is the explicit build and enable path for a complete collection, including incremental replacements. Use the component's debounce rather than a second query watcher.
+
+The default is hybrid after opt-in. Empty input shows the first `topK` records, short queries use whole terms and selected labels stay available outside the result page. On inference failure the adapter exposes `searchError` and switches to keywords until explicitly enabled again. `clear()` discards the catalog, not the parent's selection. Clear both when changing users or tenants. The examples page includes a product combobox with a separate sample catalog.
+
+### Optional persistence
+
+Pass a non-empty `cacheKey` to store one snapshot in IndexedDB. This is off by default, including in the playground. Use a distinct key for each user and dataset. Do not put personal information in the key.
+
+```typescript
+const index = new SemanticSearch<typeof records[number]>(encoder, {
+    cacheKey: 'help-articles'
+})
+await index.index(records, { id: 'id', fields: ['title'] })
+console.log(index.cacheHit)
+await index.clearCache()
+```
+
+Call `index` with the current records on each visit. A schema fingerprint covers the encoder (including the model root and device preference), ID field and ordered search fields. Per-row fingerprints cover typed IDs and projected text. A compatible snapshot can be partially reused after additions, edits or removals. `cacheHit` is true only for a complete restore from IndexedDB. Use `indexStats.reused` for partial or in-memory reuse. When the collection changes, the cache writes a complete binary snapshot, not individual rows. Old or corrupt cache formats are treated as misses.
+
+Keyword-only queries can run without loading the model after a restore. Semantic queries, hybrid queries with a positive semantic weight and comparisons still need the query encoder. A custom embedding source needs a stable `cacheIdentity` covering every setting that affects its vectors.
+
+Only vectors, fingerprints and format metadata are stored under the key. Vectors can disclose information and the unsalted hashes can confirm guesses about a record. `clear()` or scope disposal clears memory; neither cancellation nor clearing memory rolls back an already committed IndexedDB write. Call `await clearCache()` to also delete the persisted entry, for example on sign-out. The same options and methods are available on `useSemanticSearch`, where `cacheHit` is a ref. Explicit persistence needs IndexedDB and Web Crypto. If a transaction fails, the operation rejects and the previous index stays active. Retry with a memory-only instance if storage is unavailable.
+
+### Raw vectors
+
+Use `Embedding.embed` or `useEmbedding` for one text or up to 16 texts. A single input still returns a one-element array. The Vue composable exposes `result`, `error`, `isLoading` and `cancel`.
+
+```typescript
+import { useEmbedding } from '@volverjs/ai/vue'
+
+const { embed, result } = useEmbedding({
+    model: 'Xenova/all-MiniLM-L6-v2'
+})
+await embed(['Return an order', 'Request a refund'])
+console.log(result.value[0].length)
+```

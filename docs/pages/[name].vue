@@ -68,7 +68,7 @@ const wrapperEl = ref()
                         Powerful AI Tools Made Easy
                     </h1>
                     <h2 class="vv-text vv-text--size-3 text-gray-lighten-5 max-w-screen-xs">
-                        Translate text and remove backgrounds locally in your browser.
+                        Search by meaning, translate text and remove backgrounds in your browser.
                     </h2>
                 </div>
             </div>
