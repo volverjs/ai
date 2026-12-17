@@ -1,9 +1,15 @@
 name: Main pipeline
 
 on:
-    # Runs on release publish
     release:
         types: [published]
+    workflow_dispatch:
+        inputs:
+            recover_0_1_0:
+                description: Publish the verified v0.1.0 artifact to npm only
+                type: boolean
+                required: true
+                default: false
 
 permissions:
     contents: read
@@ -13,6 +19,7 @@ env:
 
 jobs:
     analysis:
+        if: github.event_name == 'release'
         permissions:
             contents: read
             pull-requests: read
@@ -20,6 +27,7 @@ jobs:
         secrets: inherit
 
     build:
+        if: github.event_name == 'release'
         permissions:
             contents: read
             pages: read
@@ -29,21 +37,50 @@ jobs:
         needs: build
         uses: ./.github/workflows/test.yml
 
+    # npm trusts volverjs/ai and main.yml. The npm CLI exchanges this job's
+    # OIDC identity for a short-lived publish credential without a stored token.
     publish-npm:
         needs: [test, analysis]
         runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            id-token: write
         steps:
-            - name: Download artifact
-              uses: actions/download-artifact@v4
+            - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
               with:
                   name: package
-            - uses: actions/setup-node@v6
+            - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
               with:
                   node-version: 24
                   registry-url: https://registry.npmjs.org/
-            - run: npm publish ./*.tgz --access=public --tag "$DIST_TAG"
-              env:
-                  NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+            - run: npm publish ./*.tgz --ignore-scripts --access=public --tag "$DIST_TAG"
+
+    # The original tag predates OIDC. Recover only its already tested package,
+    # never a caller-supplied artifact or a rebuild of the current branch.
+    recover-npm:
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.recover_0_1_0
+        runs-on: ubuntu-latest
+        permissions:
+            actions: read
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+              with:
+                  github-token: ${{ github.token }}
+                  run-id: 50041992769
+                  artifact-ids: '17108348857'
+                  merge-multiple: true
+            - name: Verify the original release tarball
+              run: echo '683512159908c6c9d9ad1d26a9ffeda66d851d94e0c3f9a5b7c377ff32db99cf  volverjs-ai-0.1.0.tgz' | sha256sum --check --strict
+            - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+              with:
+                  node-version: 24
+                  registry-url: https://registry.npmjs.org/
+            - name: Publish only if the previous release is still latest
+              run: |
+                  test "$(npm view @volverjs/ai dist-tags.latest --prefer-online)" = '0.0.5'
+                  npm publish ./volverjs-ai-0.1.0.tgz --ignore-scripts --access=public --tag latest
 
     publish-gpr:
         needs: [test, analysis]
