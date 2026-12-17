@@ -1,5 +1,5 @@
 import type { ImageOptions } from './models'
-import type { RemoveBackgroundInputEvent, RemoveBackgroundResult, WorkerProgressEvent } from './types'
+import type { RemoveBackgroundInputEvent, RemoveBackgroundResult, RemoveBackgroundWorkerResult, WorkerProgressEvent } from './types'
 import { runtimeOptions } from './models'
 import { RemoveBackgroundAction } from './types'
 import { WorkerProxy } from './WorkerProxy'
@@ -13,6 +13,8 @@ type InitOptions = {
 
 export class RemoveBackground extends WorkerProxy<RemoveBackgroundResult> {
     private _canvas?: HTMLCanvasElement
+    private surface?: OffscreenCanvas
+    private latestRenderKey?: string
 
     private readonly options: ImageOptions
 
@@ -31,14 +33,14 @@ export class RemoveBackground extends WorkerProxy<RemoveBackgroundResult> {
             return Promise.reject(new DOMException('Bind a canvas on the first initialization or use a separate instance', 'InvalidStateError'))
         }
         return this.initialize(() => {
-            // Canvas ownership stays with the worker even if loading the model fails.
-            const surface = this._canvas ? undefined : canvas?.transferControlToOffscreen()
+            if (canvas && !this._canvas) {
+                this.surface = canvas.transferControlToOffscreen()
+                this._canvas = canvas
+            }
             this.worker.postMessage({
                 action: RemoveBackgroundAction.Init,
                 options: this.options,
-                canvas: surface,
-            } satisfies RemoveBackgroundInputEvent, surface ? [surface] : [])
-            this._canvas = canvas ?? this._canvas
+            } satisfies RemoveBackgroundInputEvent)
         }, config)
     }
 
@@ -50,14 +52,27 @@ export class RemoveBackground extends WorkerProxy<RemoveBackgroundResult> {
         // Resolve relative inputs against the page, not the bundled worker asset.
         const source = new URL(url, globalThis.document?.baseURI ?? globalThis.location.href)
         await this.init(config)
-        return this.request((key) => {
+        const render = !!this.surface && config?.render !== false
+        const signal = config?.signal
+        const result: RemoveBackgroundWorkerResult = await this.request((key) => {
+            if (render) {
+                this.latestRenderKey = key
+            }
             this.worker.postMessage({
                 action: RemoveBackgroundAction.Predict,
                 url: source.href,
-                render: config?.render,
+                render,
                 config: { type: config?.type, quality: config?.quality },
                 key,
             } satisfies RemoveBackgroundInputEvent)
         }, config)
+        signal?.throwIfAborted()
+        const { pixels, ...event } = result
+        if (pixels && this.surface && this.latestRenderKey === event.key && !this.terminated) {
+            this.surface.width = pixels.width
+            this.surface.height = pixels.height
+            this.surface.getContext('2d')!.putImageData(pixels, 0, 0)
+        }
+        return event
     }
 }

@@ -1,4 +1,4 @@
-import type { TranslationEngine, TranslationOptions, TranslationPair, WorkerProgressEvent, WorkerUpdateEvent } from './types'
+import type { TranslationEngine, TranslationOptions, TranslationPair, WorkerOutputEvent, WorkerProgressEvent, WorkerUpdateEvent } from './types'
 import { getTranslationCapabilities } from './providers/capabilities'
 import { modelPair, nativePair } from './providers/languages'
 import { NativeTranslationProvider } from './providers/NativeTranslationProvider'
@@ -69,6 +69,15 @@ export class Translator extends WorkerProxy {
             this.native = undefined
             throw error
         }
+    }
+
+    protected override publish(data: WorkerOutputEvent) {
+        // Drop the failed automatic choice before an error handler can retry.
+        if (data.status === WorkerStatus.Error && !data.key && this.initializing && this.options.provider === 'auto' && this.transformers) {
+            this.detachWorker()
+            this.transformers = undefined
+        }
+        super.publish(data)
     }
 
     public init(config?: {

@@ -31,6 +31,24 @@ describe('shared model initialization', () => {
         expect(translator.ready).toBe(true)
     })
 
+    it.each(['waiter', 'subscriber'])('stops progress delivery if a %s terminates the proxy', async (trigger) => {
+        const translator = createTranslator()
+        const worker = workerOf(translator)
+        const stop = () => translator.terminate()
+        const after = vi.fn()
+        const closed = vi.fn()
+        if (trigger === 'subscriber') {
+            translator.on(WorkerStatus.Progress, { handler: stop })
+        }
+        translator.on(WorkerStatus.Progress, { handler: after })
+        translator.on(WorkerStatus.Error, { handler: closed })
+        const load = translator.init({ onProgress: trigger === 'waiter' ? stop : undefined })
+        worker.emit(progress)
+        await expect(load).rejects.toMatchObject({ name: 'InvalidStateError' })
+        expect(after).not.toHaveBeenCalled()
+        expect(closed).toHaveBeenCalledOnce()
+    })
+
     it('rejects pre-aborted work and the race between ready and dispatch', async () => {
         const translator = createTranslator()
         const worker = workerOf(translator)
@@ -188,6 +206,33 @@ describe('worker requests', () => {
         worker.emit({ status: 'result', key: second.key, output })
         await expect(b).resolves.toMatchObject({ key: second.key, output })
         expect(remover.ready).toBe(true)
+    })
+
+    it('never paints cancelled results even when encoding wins the race against the cancel message', async () => {
+        const remover = new RemoveBackground()
+        const worker = workerOf(remover)
+        const canvas = document.createElement('canvas')
+        const putImageData = vi.fn()
+        const surface = { getContext: () => ({ putImageData }) }
+        Object.defineProperty(canvas, 'transferControlToOffscreen', { value: () => surface })
+        const load = remover.init({ canvas })
+        expect(worker.messages[0].canvas).toBeUndefined()
+        worker.emit(ready)
+        await load
+        for (const timing of ['before', 'after']) {
+            const controller = new AbortController()
+            const job = remover.predict('photo', { signal: controller.signal })
+            await Promise.resolve()
+            const { key } = worker.messages.at(-1)
+            if (timing === 'before') {
+                controller.abort()
+            }
+            worker.emit({ status: 'result', key, output: new Blob(['image']), pixels: { width: 1, height: 1 } })
+            controller.abort()
+            await expect(job).rejects.toMatchObject(aborted)
+        }
+        expect(putImageData).not.toHaveBeenCalled()
+        remover.terminate()
     })
 
     it('retains the original canvas on retry and rejects another target', async () => {

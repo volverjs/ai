@@ -355,15 +355,16 @@ const resultImageURL = URL.createObjectURL(resultImageBlob)
 
 ### Canvas
 
-Bind a canvas on the first `init` or `predict` call. Ownership transfers to the worker. Use a separate instance and a new canvas for a different drawing target. If requests overlap, only the most recent rendering request may paint the canvas. Each successful request still returns its own blob.
+Bind a canvas on the first `init` or `predict` call of a fresh instance. Use a separate instance and a new canvas for a different drawing target. The worker processes the image, but the caller checks cancellation and request order before painting. Each successful request returns its own blob, even when only the latest request may paint.
 
 ```typescript
 const canvas = document.getElementById('canvas') as HTMLCanvasElement
-removeBackground.predict(sourceImageURL, { canvas })
+const canvasRemover = new RemoveBackground()
+await canvasRemover.predict(sourceImageURL, { canvas })
 ```
 
 > [!TIP]
-> `@volverjs/ai` use the [OffscreenCanvas API](https://web.dev/articles/offscreen-canvas) to delegate the image processing in the canvas to the worker thread.
+> `@volverjs/ai` uses [OffscreenCanvas](https://web.dev/articles/offscreen-canvas) for processing. If you send worker messages directly, replace the `init` canvas transfer with `render: true` on `predict`. The result includes `pixels` (`ImageData`) for your own rendering. The class handles this automatically.
 
 ### Vue.js
 

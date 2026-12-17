@@ -22,7 +22,10 @@ export const configureModelSource = (revision?: string, base?: string) => {
     env.allowLocalModels = false
     env.allowRemoteModels = true
     // Metadata probes in 4.x do not always receive the pipeline revision.
-    env.remotePathTemplate = `{model}/resolve/${revision ?? '{revision}'}/`
+    if (revision === '.' || revision === '..' || revision === '') {
+        throw new TypeError('Invalid model revision')
+    }
+    env.remotePathTemplate = `{model}/resolve/${revision ? encodeURIComponent(revision) : '{revision}'}/`
     if (base !== undefined) {
         env.remoteHost = assetRoot(base)
     }
@@ -35,12 +38,13 @@ export const reportProgress = (event: ProgressInfo) => {
     }
 }
 
-export const loadOptions = async (id: string, options: RuntimeOptions = {}) => {
+export const loadOptions = async (id: string, options: RuntimeOptions = {}, customRevision?: string) => {
     const { device, model } = await getInferenceCapabilities(id, options.device)
     if (!device) {
         throw new DOMException('The requested inference device is not available for this model', 'NotSupportedError')
     }
-    configureModelSource(model?.revision, options.modelBaseUrl)
+    const revision = model?.revision ?? customRevision
+    configureModelSource(revision, options.modelBaseUrl)
     if (options.wasmBaseUrl !== undefined) {
         const wasm = env.backends.onnx.wasm
         if (!wasm) {
@@ -50,5 +54,5 @@ export const loadOptions = async (id: string, options: RuntimeOptions = {}) => {
         const suffix = typeof wasm.wasmPaths === 'object' && String(wasm.wasmPaths.wasm).endsWith('.asyncify.wasm') ? '.asyncify' : ''
         wasm.wasmPaths = { wasm: `${prefix}${suffix}.wasm`, mjs: `${prefix}${suffix}.mjs` }
     }
-    return { revision: model?.revision, dtype: model?.dtype, device }
+    return { revision, ...(model && { dtype: model.dtype }), device }
 }

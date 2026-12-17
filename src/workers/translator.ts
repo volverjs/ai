@@ -42,7 +42,7 @@ addEventListener('message', async ({ data }: MessageEvent<TranslatorInputEvent>)
         if (data.action === TranslatorAction.Init) {
             translator = await pipeline('translation', data.model, {
                 ...data.options,
-                ...await loadOptions(data.model, data.runtime),
+                ...await loadOptions(data.model, data.runtime, data.options?.revision),
                 progress_callback: reportProgress,
             })
             postMessage({ status: WorkerStatus.Ready })

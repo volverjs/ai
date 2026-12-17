@@ -58,7 +58,7 @@ export const useLatest = <T>(empty: T) => {
                 }
                 const value = await task(current.signal, update)
                 update(value)
-                return value
+                return controller === current ? value : undefined
             }
             catch (cause) {
                 if (controller === current) {

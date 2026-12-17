@@ -39,11 +39,12 @@ const resultImageURL = URL.createObjectURL(resultImageBlob)
 
 ### Canvas
 
-Bind a canvas on the first `init` or `predict` call. Ownership transfers to the worker. Use a separate instance and a new canvas for a different drawing target. If requests overlap, only the most recent rendering request may paint the canvas. Each successful request still returns its own blob.
+Bind a canvas on the first `init` or `predict` call of a fresh instance. Use a separate instance and a new canvas for a different drawing target. The worker processes the image, but the caller checks cancellation and request order before painting. Each successful request returns its own blob, even when only the latest request may paint.
 
 ```typescript
 const canvas = document.getElementById('canvas') as HTMLCanvasElement
-removeBackground.predict(sourceImageURL, { canvas })
+const canvasRemover = new RemoveBackground()
+await canvasRemover.predict(sourceImageURL, { canvas })
 ```
 
 <div class="vv-alert vv-alert--callout vv-alert--info mb-lg">
@@ -51,7 +52,7 @@ removeBackground.predict(sourceImageURL, { canvas })
     <div class="vv-alert__title">Info</div>
   </div>
   <div class="vv-alert__content">
-    <code>@volverjs/ai</code> use the <a href="https://web.dev/articles/offscreen-canvas" target="_blank">OffscreenCanvas API</a> to delegate the image processing in the canvas to the worker thread.
+    <code>@volverjs/ai</code> uses <a href="https://web.dev/articles/offscreen-canvas" target="_blank">OffscreenCanvas</a> to process the image in a worker. The instance retains the drawing surface so it can discard cancelled results before painting.
   </div>
 </div>
 

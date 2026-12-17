@@ -103,6 +103,22 @@ describe('latest request wins', () => {
         expect(state.isLoading.value).toBe(false)
     })
 
+    it('drops the returned value when cancelled after the worker result but before the Vue continuation', async () => {
+        const state = setup(() => {
+            const api = useTranslator({ model: 'test' })
+            return { ...api, ...api.translate('first', languages) }
+        })
+        const worker = workerOf(state.translator)
+        worker.emit(ready)
+        await Promise.resolve()
+        const pending = state.promise.value
+        worker.emit({ status: 'result', key: worker.messages[1].key, output: 'obsolete' })
+        state.cancel()
+        await expect(pending).resolves.toBeUndefined()
+        expect(state.result.value).toBe('')
+        expect(state.isLoading.value).toBe(false)
+    })
+
     it('keeps new loading and output state when an old translation settles', async () => {
         const state = setup(() => {
             const api = useTranslator({ model: 'test' })

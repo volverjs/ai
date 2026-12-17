@@ -82,6 +82,10 @@ export class WorkerProxy<T = string> {
             receive(data)
         }
         for (const callback of subscribers) {
+            // A nested terminate() clears the map, not the captured subscriber set.
+            if (this._callbacks.get(data.status) !== callbacks) {
+                break
+            }
             if (!callbacks?.has(callback) || ('key' in data && data.key && data.key !== callback.key)) {
                 continue
             }
@@ -223,15 +227,20 @@ export class WorkerProxy<T = string> {
         }, key)
     }
 
+    protected detachWorker() {
+        this._worker?.removeEventListener('message', this._onMessage)
+        this._worker?.removeEventListener('error', this._onError)
+        this._worker?.removeEventListener('messageerror', this._onMessageError)
+        this._worker?.terminate()
+        this._worker = undefined
+    }
+
     private _close(error: Error) {
         if (this.terminated) {
             return
         }
         this._state = 'closed'
-        this._worker?.removeEventListener('message', this._onMessage)
-        this._worker?.removeEventListener('error', this._onError)
-        this._worker?.removeEventListener('messageerror', this._onMessageError)
-        this._worker?.terminate()
+        this.detachWorker()
         this._dispatch({ status: WorkerStatus.Error, error })
         this._callbacks.clear()
     }

@@ -7,15 +7,9 @@ import { loadOptions, reportProgress } from './runtime'
 
 let model: PreTrainedModel
 let processor: ImageProcessor
-let target: OffscreenCanvas | undefined
-let latestRenderKey: string | undefined
 const active = new Set<string>()
 
 const init = async (options: RemoveBackgroundInitEvent) => {
-    if (options.canvas) {
-        target = options.canvas
-    }
-
     const id = options.options.model ?? 'Xenova/modnet'
     if (modelInfo(id)?.task !== 'background-removal') {
         throw new TypeError('Unknown background removal model')
@@ -30,11 +24,8 @@ const init = async (options: RemoveBackgroundInitEvent) => {
     postMessage({ status: WorkerStatus.Ready })
 }
 
-const predict = async ({ url, config, key, render = true }: RemoveBackgroundPredictEvent) => {
+const predict = async ({ url, config, key, render }: RemoveBackgroundPredictEvent) => {
     active.add(key)
-    if (render && target) {
-        latestRenderKey = key
-    }
     const image = await RawImage.fromURL(url)
     if (!active.has(key)) {
         return
@@ -67,13 +58,14 @@ const predict = async ({ url, config, key, render = true }: RemoveBackgroundPred
     if (!active.has(key)) {
         return
     }
-    // Return every successful blob, but only the latest render may paint the target.
-    if (target && latestRenderKey === key) {
-        target.width = image.width
-        target.height = image.height
-        target.getContext('2d')!.drawImage(canvas, 0, 0)
+    // The owner checks cancellation at commit time, even if a cancel message is still in transit.
+    const resultEvent = { status: WorkerStatus.Result, output: outputBlob, key }
+    if (render) {
+        postMessage({ ...resultEvent, pixels: pixelData }, { transfer: [pixelData.data.buffer] })
     }
-    postMessage({ status: WorkerStatus.Result, output: outputBlob, key })
+    else {
+        postMessage(resultEvent)
+    }
 }
 
 addEventListener('message', async ({ data }: MessageEvent<RemoveBackgroundInputEvent>) => {

@@ -21,15 +21,13 @@ vi.mock('@huggingface/transformers', () => ({
 
 it.each(['cancelled', 'superseded'])('prevents a %s image from overwriting the canvas after GPU work completes', async (scenario) => {
     vi.clearAllMocks()
-    // The test double for a transferred canvas is not structured-cloneable.
-    vi.stubEnv('VITEST_WEB_WORKER_CLONE', 'none')
     const canvas = document.createElement('canvas')
     const paint = vi.fn()
-    const target = { getContext: () => ({ drawImage: paint }) }
+    const target = { getContext: () => ({ putImageData: paint }) }
     Object.defineProperty(canvas, 'transferControlToOffscreen', { value: () => target })
-    const pixels = { data: new Uint8ClampedArray([10, 20, 30, 255]) }
     const draw = vi.fn()
-    const context = { drawImage: draw, getImageData: () => pixels, putImageData: vi.fn() }
+    const getImageData = () => ({ data: new Uint8ClampedArray([10, 20, 30, 255]), width: 1, height: 1 })
+    const context = { drawImage: draw, getImageData, putImageData: vi.fn() }
     vi.stubGlobal('OffscreenCanvas', class {
         getContext = () => context
         convertToBlob = async () => new Blob(['result'])
@@ -55,7 +53,7 @@ it.each(['cancelled', 'superseded'])('prevents a %s image from overwriting the c
         }
         await remover.predict('second')
         expect(paint).toHaveBeenCalledOnce()
-        expect(pixels.data[3]).toBe(125)
+        expect(paint.mock.calls[0][0].data[3]).toBe(125)
         release()
         if (scenario === 'superseded') {
             await expect(first).resolves.toMatchObject({ status: 'result' })
@@ -69,7 +67,6 @@ it.each(['cancelled', 'superseded'])('prevents a %s image from overwriting the c
     finally {
         release()
         remover.terminate()
-        vi.unstubAllEnvs()
         vi.unstubAllGlobals()
     }
 })

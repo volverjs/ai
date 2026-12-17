@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
-import { Translator } from '../src'
+import { models, Translator } from '../src'
+import TranslatorWorker from '../src/workers/translator?worker'
 
 const runtime = vi.hoisted(() => ({
     interrupt: vi.fn(),
@@ -22,6 +23,27 @@ vi.mock('@huggingface/transformers', () => ({
     },
     StoppingCriteriaList: class extends Array {},
 }))
+
+it.each([
+    ['test/custom', 'refs/pr/42'],
+    ['Xenova/opus-mt-en-it', models['Xenova/opus-mt-en-it'].revision],
+])('uses the same revision for the %s pipeline and metadata requests', async (model, expected) => {
+    const { env } = await import('@huggingface/transformers')
+    const worker = new TranslatorWorker()
+    runtime.pipeline.mockResolvedValueOnce(vi.fn())
+    try {
+        const ready = new Promise((resolve, reject) => {
+            worker.onmessage = ({ data }) => data.status === 'ready' ? resolve(data) : reject(data.error)
+        })
+        worker.postMessage({ action: 'init', model, options: { revision: 'refs/pr/42' } })
+        await ready
+        expect(runtime.pipeline).toHaveBeenLastCalledWith('translation', model, expect.objectContaining({ revision: expected }))
+        expect(env.remotePathTemplate).toBe(`{model}/resolve/${encodeURIComponent(expected)}/`)
+    }
+    finally {
+        worker.terminate()
+    }
+})
 
 it('runs the translation worker with a local stub pipeline, including retry and interruption', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Unexpected network request')))

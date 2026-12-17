@@ -14,8 +14,9 @@ export class TransformersTranslationProvider {
         if (!model || modelInfo(model)?.task === 'background-removal') {
             throw new TypeError('Select a translation model explicitly before loading Transformers.js')
         }
-        if (this.options.from && this.options.to) {
-            modelPair({ from: this.options.from, to: this.options.to }, model)
+        // Explicit model sessions validate the effective pair per translation.
+        if (this.options.provider === 'auto') {
+            modelPair(this.options, model)
         }
         this.worker.postMessage({
             action: TranslatorAction.Init,

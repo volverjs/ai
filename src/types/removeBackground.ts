@@ -1,4 +1,5 @@
 import type { ImageOptions } from '../models'
+import type { WorkerResultEvent } from './worker'
 
 export enum RemoveBackgroundAction {
     Init = 'init',
@@ -8,7 +9,6 @@ export enum RemoveBackgroundAction {
 export type RemoveBackgroundInitEvent = {
     action: RemoveBackgroundAction.Init
     options: ImageOptions
-    canvas?: OffscreenCanvas
 }
 
 export type RemoveBackgroundPredictEvent = {
@@ -28,3 +28,4 @@ export type RemoveBackgroundInputEvent
         | { action: 'cancel', key: string }
 
 export type RemoveBackgroundResult = Blob
+export type RemoveBackgroundWorkerResult = WorkerResultEvent<RemoveBackgroundResult> & { pixels?: ImageData }

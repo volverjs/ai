@@ -30,6 +30,22 @@ describe('translation preflight', () => {
         expect(api.create).not.toHaveBeenCalled()
     })
 
+    it('uses the effective language pair instead of overridden Transformers defaults', async () => {
+        const translator = new Translator({ model, from: 'it', to: 'en' })
+        const worker = workerOf(translator)
+        await expect(translator.translate('wrong')).rejects.toThrow(RangeError)
+        expect(worker.messages).toHaveLength(0)
+        const task = translator.translate('hello', pair)
+        expect(worker.messages[0]).toMatchObject({ action: 'init', model })
+        worker.emit({ status: 'ready' })
+        await Promise.resolve()
+        const { key, config } = worker.messages[1]
+        expect(config).toEqual({ src_lang: 'en', tgt_lang: 'it' })
+        worker.emit({ status: 'result', key, output: 'ciao' })
+        await expect(task).resolves.toMatchObject({ output: 'ciao' })
+        translator.terminate()
+    })
+
     it('never sends content or probes native for a forced model', async () => {
         const api = install()
         const info = await getTranslationCapabilities({ ...pair, provider: 'transformers', model })
@@ -183,6 +199,28 @@ describe('local fallback boundaries', () => {
         expect(config).toEqual({ src_lang: 'en', tgt_lang: 'it' })
         worker.emit({ status: 'result', key, output: 'ciao' })
         await expect(job).resolves.toMatchObject({ output: 'ciao' })
+        translator.terminate()
+    })
+
+    it('rechecks native only on an explicit retry after a failed automatic fallback', async () => {
+        const api = install('unavailable')
+        const translator = new Translator({ ...options, model })
+        const load = translator.init()
+        await vi.waitFor(() => expect(translator.provider).toBe('transformers'))
+        const worker = workerOf(translator)
+        worker.emit({ status: 'error', error: new Error('offline') })
+        await expect(load).rejects.toThrow('offline')
+        expect(api.create).not.toHaveBeenCalled()
+        expect(api.availability).toHaveBeenCalledOnce()
+        expect(worker.terminate).toHaveBeenCalledOnce()
+        expect(translator.provider).toBeUndefined()
+        api.availability.mockResolvedValue('available')
+        await Promise.all([translator.init(), translator.init()])
+        worker.emit({ status: 'error', error: new Error('stale') })
+        expect(translator.ready).toBe(true)
+        expect(translator.provider).toBe('native')
+        expect(api.availability).toHaveBeenCalledTimes(2)
+        expect(api.create).toHaveBeenCalledOnce()
         translator.terminate()
     })
 
