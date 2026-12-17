@@ -3,7 +3,7 @@ import type { IndexData } from '../indexSnapshot'
 import type { EmbeddingOptions } from '../models'
 import type { Row, Selection } from '../searchRecords'
 import type { SearchId, SearchOptions } from '../SemanticSearch'
-import { computed, onScopeDispose, ref, shallowRef, toValue } from 'vue'
+import { computed, onScopeDispose, shallowRef, toValue } from 'vue'
 import { KeywordIndex } from '../keywordIndex'
 import { normalizeQuery, project, topMatches, validateRanking } from '../searchRecords'
 import { useSemanticSearch } from './useSemanticSearch'
@@ -32,19 +32,19 @@ export const useSemanticCombobox = <T extends object>(config: SemanticComboboxOp
     const ranking = { topK, minScore, semanticWeight, queryNormalization: 'preserve' } as const
     const selection = { id, fields: [...config.fields] }
     const api = useSemanticSearch<T>(config)
-    const catalog = shallowRef<Catalog<T>>()
-    const visible = shallowRef<T[]>([])
-    const enabled = ref(false)
+    // A synchronous combobox filter must never see a new mode with the old catalog or page.
+    const view = shallowRef<{ catalog?: Catalog<T>, semantic: boolean, visible: T[] }>({ semantic: false, visible: [] })
     const searchError = shallowRef<Error>()
-    let last: { text: string, results: Promise<T[]> } | undefined
+    let last: { text: string, catalog: Catalog<T>, results: Promise<T[]> } | undefined
     let revision = 0
 
     // VvCombobox resolves selected labels from options, even outside the current result page.
     const options = computed(() => {
-        const result = [...visible.value]
+        const { visible, catalog } = view.value
+        const result = [...visible]
         const selected = toValue(config.selected)
         for (const key of Array.isArray(selected) ? selected : [selected]) {
-            const item = key == null ? undefined : catalog.value?.byId.get(key)
+            const item = key == null ? undefined : catalog?.byId.get(key)
             if (item && !result.includes(item)) {
                 result.push(item)
             }
@@ -59,9 +59,7 @@ export const useSemanticCombobox = <T extends object>(config: SemanticComboboxOp
     const publish = (next: Catalog<T> | undefined, semantic: boolean) => {
         cancelSearch()
         searchError.value = undefined
-        enabled.value = semantic
-        visible.value = next?.items.slice(0, topK) ?? []
-        catalog.value = next
+        view.value = { catalog: next, semantic, visible: next?.items.slice(0, topK) ?? [] }
     }
     const clear = () => {
         revision++
@@ -90,10 +88,10 @@ export const useSemanticCombobox = <T extends object>(config: SemanticComboboxOp
         publish({ items, byId }, !file && mode !== 'keyword')
         return count
     }
-    const index = (items: readonly T[] = catalog.value?.items ?? []) => build(items)
+    const index = (items: readonly T[] = view.value.catalog?.items ?? []) => build(items)
     const importIndex = (data: IndexData, items: readonly T[]) => build(items, { data })
     const enableSemantic = async () => {
-        const data = catalog.value
+        const data = view.value.catalog
         if (mode === 'keyword' || !data?.items.length) {
             return undefined
         }
@@ -102,14 +100,14 @@ export const useSemanticCombobox = <T extends object>(config: SemanticComboboxOp
         }
         cancelSearch()
         searchError.value = undefined
-        enabled.value = true
+        view.value = { ...view.value, semantic: true }
         return data.items.length
     }
     const disableSemantic = () => {
         revision++
         api.cancelIndex()
         cancelSearch()
-        enabled.value = false
+        view.value = { ...view.value, semantic: false }
     }
 
     const lookup = async (data: Catalog<T>, text: string, semantic: boolean) => {
@@ -130,39 +128,44 @@ export const useSemanticCombobox = <T extends object>(config: SemanticComboboxOp
 
     // An options change re-runs VvCombobox's async filter. Reuse its last promise instead of issuing another query.
     const searchFunction = (query: string): Promise<T[]> => {
-        const data = catalog.value
-        const semantic = enabled.value
+        const current = view.value
+        const { catalog: data, semantic } = current
         const text = normalizeQuery(query, queryNormalization)
         if (!data) {
             return Promise.resolve([])
         }
-        if (last?.text === text) {
+        if (last?.text === text && last.catalog === data) {
             return last.results
         }
         cancelSearch()
         const results: Promise<T[]> = Promise.resolve().then(async () => {
-            if (last?.results !== results) {
+            const isCurrent = () => last?.results === results && view.value === current
+            if (!isCurrent()) {
                 return []
             }
             let matches: T[]
+            let failed = false
             try {
                 matches = await lookup(data, text, semantic)
             }
             catch (error) {
-                if (last?.results !== results) {
+                if (!isCurrent()) {
                     return []
                 }
+                failed = true
                 searchError.value = error instanceof Error ? error : new Error(String(error))
-                enabled.value = false
+                if (!isCurrent()) {
+                    return []
+                }
                 matches = (await api.search(text, { ...ranking, mode: 'keyword' }))?.map(hit => hit.item) ?? []
             }
-            if (last?.results !== results) {
+            if (!isCurrent()) {
                 return []
             }
-            visible.value = matches
+            view.value = { catalog: data, semantic: semantic && !failed, visible: matches }
             return matches
         })
-        last = { text, results }
+        last = { text, catalog: data, results }
         return results
     }
 
@@ -174,7 +177,7 @@ export const useSemanticCombobox = <T extends object>(config: SemanticComboboxOp
         importIndex,
         enableSemantic,
         disableSemantic,
-        semanticEnabled: computed(() => enabled.value),
+        semanticEnabled: computed(() => view.value.semantic),
         searchError,
         cancelSearch,
         clear,

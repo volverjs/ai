@@ -1,7 +1,14 @@
 import type { SearchId } from './SemanticSearch'
 
-// Keep compound identifiers intact: a search for AX-204 must not match AX-205.
-const terms = (text: string) => new Set(text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').match(/[\p{L}\p{N}]+(?:[-_./][\p{L}\p{N}]+)*/gu))
+// Uppercasing expands sharp s and unifies both forms of sigma. Dotless i is a distinct letter.
+const foldCase = (text: string) => text.toLowerCase().replace(/[^ı]+/gu, part => part.toUpperCase())
+
+const terms = (text: string) => {
+    // Other scripts use combining marks for vowels or voicing. A mark alone is not a word.
+    const decomposed = foldCase(text).normalize('NFD')
+    const folded = decomposed.replace(/(\p{Script=Latin})(\p{M}+)/gu, (_, letter: string, marks: string) => letter + marks.replace(/\p{Diacritic}/gu, ''))
+    return new Set(folded.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[-_./][\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/gu))
+}
 
 /** An in-memory posting list per distinct term, never written to the vector cache. */
 export class KeywordIndex {

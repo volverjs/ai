@@ -28,6 +28,30 @@ describe('hybrid search', () => {
         expect(embed).not.toHaveBeenCalled()
     })
 
+    it('preserves vowel signs when folding Latin accents', async () => {
+        const { index } = await setup()
+        const titles = ['दिन', 'दान', 'दन', 'caffè', 'は', 'ば']
+        await index.index(titles.map(title => ({ id: title, title, secret: '' })), options)
+        for (const title of titles) {
+            const hits = await index.search(title, { mode: 'keyword' })
+            expect(hits.map(hit => hit.id)).toEqual([title])
+        }
+        expect((await index.search('CAFFE ⚙️', { mode: 'keyword' }))[0]).toMatchObject({ id: 'caffè', score: 1 })
+    })
+
+    it('folds keyword case on both sides without changing semantic input', async () => {
+        const { index, embed } = await setup()
+        const titles = ['Straße', 'STRASSE', 'STRAẞE', 'Σίγμας']
+        await index.index(titles.map(title => ({ id: title, title, secret: '' })), options)
+        for (const title of titles.slice(0, 3)) {
+            const hits = await index.search(title, { mode: 'keyword' })
+            expect(hits.map(hit => hit.id)).toEqual(titles.slice(0, 3))
+        }
+        const hits = await index.compare('ΣΊΓΜΑΣ', { queryNormalization: 'preserve' })
+        expect(hits.keyword[0].id).toBe('Σίγμας')
+        expect(embed.mock.calls.at(-1)?.[0]).toEqual(['ΣΊΓΜΑΣ'])
+    })
+
     it('normalizes keyboard case and whitespace without changing stored text or identifiers', async () => {
         const { index, embed } = await setup()
         for (const query of ['lampada per leggere', ' Lampada  per\tleggere ', 'LAMPADA PER LEGGERE']) {

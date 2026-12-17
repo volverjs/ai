@@ -62,7 +62,7 @@ const { hybrid, semantic, keyword } = await index.compare('VR-88')
 ```
 
 - `semantic` (default): cosine similarity between normalized embeddings.
-- `keyword`: exact whole terms, ignoring case and accents. Only matching items are returned. This mode does not encode the query. The shared index still requires document embeddings when built without a cache hit.
+- `keyword`: exact whole terms, ignoring case and Latin accents. Only matching items are returned. This mode does not encode the query. The shared index still requires document embeddings when built without a cache hit.
 - `hybrid`: `semanticWeight * cosine + (1 - semanticWeight) * keywordScore`. The default weight is 0.65. Set it to 0 for keyword-only results or 1 for semantic-only results. Intermediate weights can return a semantic match without word overlap. Fusion runs on the full collection before selecting the best results.
 
 The keyword score is the fraction of distinct query terms present, weighted by `1 + log((N + 1) / (df + 1))`. `N` is the record count and `df` is the number of records containing the term. Missing words count in the denominator. Identifiers such as `VR-88`, `AC/771`, `USB_H42` and `2.1` stay whole. The ID is only searchable if you also include it in `fields`. Keyword postings are rebuilt from those fields in memory, never persisted.
@@ -81,7 +81,7 @@ The keyword score is the fraction of distinct query terms present, weighted by `
 const names = await index.search('Orion Vale', { queryNormalization: 'preserve' })
 ```
 
-Keyword matching remains insensitive to case and accents in all modes. Normalization affects neither displayed text nor document embeddings. You can switch policies without rebuilding an index. The combobox reuses the last search when different spellings normalize to the same query.
+Keyword matching folds case and Latin accents independently of the query policy. For example, `STRASSE` matches `Straße` and `caffe` matches `caffè`, but vowel signs in `दिन` and `दान` keep those words distinct. Normalization affects neither displayed text nor document embeddings. You can switch policies without rebuilding an index. The combobox reuses the last search when different spellings normalize to the same query.
 
 ### Incremental indexing
 
@@ -146,7 +146,7 @@ Files contain per-record SHA-256 fingerprints and float vectors, not record IDs,
 
 ### Cancellation and ownership
 
-Indexing uses batches of 8 records by default. Choose `batchSize` between 1 and 16. Call `controller.abort()` to stop waiting for the current batch and prevent subsequent batches. A newer build supersedes an older build. Failed or cancelled builds never replace the last complete index. A successful replacement or `clear()` cancels searches on the old snapshot.
+Indexing uses batches of 8 records by default. Choose `batchSize` between 1 and 16. If `onIndexProgress` returns a promise, the build waits for it, including when all rows are reused. Call `controller.abort()` to stop waiting for the encoder, a progress callback or a queued IndexedDB open and prevent subsequent batches. Cancellation also stops a pending query or comparison from waiting for a custom encoder. Work already started by the encoder or callback can still finish, but its result is discarded. A newer build supersedes an older build. Failed or cancelled builds never replace the last complete index. A successful replacement or `clear()` cancels searches on the old snapshot.
 
 The index holds the original records and vectors in memory. `vectorBytes` counts the vector buffers, not the model or the browser's total memory. `clear()` releases the records and vectors, not the worker or browser model cache. The encoder can serve multiple independent indexes. Call `terminate()` when its last owner is done.
 
@@ -217,7 +217,7 @@ setItems(products)
 </template>
 ```
 
-`setItems` prepares keyword results without requesting the model. Alternatively, `await importIndex(bytes, products)` loads a matching precompiled index in keyword mode. `enableSemantic()` builds missing vectors or enables the imported vectors. Only an eligible query then needs the query encoder. `index(products)` is the explicit build and enable path for a complete collection, including incremental replacements. Use the component's debounce rather than a second query watcher.
+`setItems` prepares keyword results without requesting the model. Alternatively, `await importIndex(bytes, products)` loads a matching precompiled index in keyword mode. In `semantic` or `hybrid` mode, `enableSemantic()` builds missing vectors or enables the imported vectors. Only an eligible query then needs the query encoder. `index(products)` builds and enables the index for a complete collection, including incremental replacements. In `keyword` mode, `enableSemantic()` has no effect and `index(products)` can build vectors but never enables semantic queries. Use `setItems` instead. Use the component's debounce rather than a second query watcher.
 
 The default is hybrid after opt-in. Empty input shows the first `topK` records, short queries use whole terms and selected labels stay available outside the result page. On inference failure the adapter exposes `searchError` and switches to keywords until explicitly enabled again. `clear()` discards the catalog, not the parent's selection. Clear both when changing users or tenants. The examples page includes a product combobox with a separate sample catalog.
 
@@ -242,7 +242,14 @@ Only vectors, fingerprints and format metadata are stored under the key. Vectors
 
 ### Raw vectors
 
-Use `Embedding.embed` or `useEmbedding` for one text or up to 16 texts. A single input still returns a one-element array. The Vue composable exposes `result`, `error`, `isLoading` and `cancel`.
+Pass one text or up to 16 texts. The core `Embedding.embed()` returns a worker result object. Its `output` property is an array of vectors, even for one text:
+
+```typescript
+const { output } = await encoder.embed('hello')
+console.log(output[0].length)
+```
+
+The Vue `useEmbedding` composable extracts `output` for you. On success, `embed()` resolves to the vector array and `result.value` contains that array. The composable also exposes `error`, `isLoading` and `cancel`.
 
 ```typescript
 import { useEmbedding } from '@volverjs/ai/vue'

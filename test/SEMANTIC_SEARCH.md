@@ -6,7 +6,7 @@ The benchmark uses a single shared index of `title` and `description`, keyed by 
 
 The 20 labeled queries target 12 [support articles](../docs/assets/search-sample.json) and 20 [catalog records](../docs/assets/search-catalog.json): eight Italian and English support questions, four codes, four names and four mixed queries. There is one expected record per query. [The generator](searchBenchmark.mjs) adds deterministic synthetic products with similar names, unique codes and short Italian or English descriptions, then shuffles all records. Every row is embedded. The larger sizes contain the smaller corpus, but not in the same order. No user data is required.
 
-- **Keyword** counts whole query terms with IDF weights, including compound identifiers. Case and accents are ignored. Missing terms count in the denominator. The query requires no model inference.
+- **Keyword** counts whole query terms with IDF weights, including compound identifiers. Case and Latin accents are ignored. Missing terms count in the denominator. The query requires no model inference.
 - **Semantic** uses cosine similarity only. This remains the library default.
 - **Hybrid** combines 65% cosine similarity with 35% weighted term coverage before picking the top three. This is a starting point, not a fitted optimum.
 

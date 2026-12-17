@@ -1,7 +1,7 @@
 import { VolverPlugin } from '@volverjs/ui-vue'
 import { VvCombobox } from '@volverjs/ui-vue/components'
 import { describe, expect, it, vi } from 'vitest'
-import { createApp, effectScope, h, ref } from 'vue'
+import { createApp, effectScope, h, ref, watchEffect } from 'vue'
 import { embeddingIdentity, SemanticSearch } from '../src'
 import { useEmbedding, useSemanticCombobox } from '../src/vue'
 import { controlWorkers } from './controlledWorker'
@@ -131,6 +131,70 @@ describe('semantic combobox', () => {
         expect(await api.searchFunction('lamp')).toEqual([items[2]])
         expect(worker.messages).toHaveLength(1)
         scope.stop()
+    })
+
+    it.each(['replace', 'clear', 'clearCache'])('does not republish a stale first page on %s with a synchronous filter', async (action) => {
+        const { api, scope, selected } = setup()
+        selected.value = []
+        const next = [{ id: 'new', title: 'New catalog', note: '' }]
+        try {
+            await api.importIndex(await fixture(), items)
+            await api.enableSemantic()
+            scope.run(() => watchEffect(() => {
+                void api.searchFunction('')
+            }, { flush: 'sync' }))
+            await api.searchFunction('')
+            if (action === 'replace') {
+                api.setItems(next)
+            }
+            else if (action === 'clear') {
+                api.clear()
+            }
+            else {
+                await api.clearCache()
+            }
+            await new Promise(resolve => setTimeout(resolve, 0))
+            expect(api.options.value).toEqual(action === 'replace' ? next : [])
+        }
+        finally {
+            scope.stop()
+        }
+    })
+
+    it('recomputes the same query when a local catalog becomes semantic', async () => {
+        const { api, scope, worker, selected } = setup()
+        selected.value = []
+        try {
+            scope.run(() => watchEffect(() => {
+                void api.searchFunction('refund')
+            }, { flush: 'sync' }))
+            expect(await api.searchFunction('refund')).toEqual([])
+            const building = api.enableSemantic()
+            worker.emit({ status: 'ready' })
+            await vi.waitFor(() => expect(worker.messages[1]?.action).toBe('embed'))
+            worker.emit({ status: 'result', key: worker.messages[1].key, output: [vec(0), vec(1), vec(2)] })
+            await building
+            await vi.waitFor(() => expect(worker.messages[2]?.texts).toEqual(['refund']))
+            worker.emit({ status: 'result', key: worker.messages[2].key, output: [vec(0)] })
+            expect(await api.searchFunction('refund')).toEqual([items[0]])
+            expect(worker.messages).toHaveLength(3)
+        }
+        finally {
+            scope.stop()
+        }
+    })
+
+    it('preserves vowel signs and expands sharp s before model consent', async () => {
+        const { api, worker, scope } = setup()
+        try {
+            api.setItems(['दान', 'दिन', 'Straße'].map(title => ({ id: title, title, note: '' })))
+            expect((await api.searchFunction('दिन'))[0].id).toBe('दिन')
+            expect((await api.searchFunction('STRASSE'))[0].id).toBe('Straße')
+            expect(worker.messages).toEqual([])
+        }
+        finally {
+            scope.stop()
+        }
     })
 
     it('filters a real VvCombobox without filtering out paraphrases or losing its current value', async () => {

@@ -21,10 +21,10 @@ const hits = await index.search('bike helmet VR-88', {
 Use a stable unique nonblank string or finite number ID. `0` and `'0'` are distinct. Select own string and finite numeric fields. Preprocess arrays, nested values, booleans or dates explicitly. Missing and null fields are skipped; every record needs searchable text. Include the ID in `fields` only if it should be searched. Treat records as immutable; hits contain the original object.
 
 - Default `semantic`: exact cosine ranking using a query embedding.
-- `keyword`: case- and accent-insensitive whole terms, with higher weight for rare terms. Compound codes such as `VR-88` stay intact. Only matching rows are returned. This is not a substring or typo-tolerant search.
+- `keyword`: case-insensitive whole terms with Latin accent folding and higher weight for rare terms. Compound codes such as `VR-88` stay intact. Only matching rows are returned. This is not a substring or typo-tolerant search.
 - `hybrid`: weighted cosine and lexical coverage across the entire collection before `topK`. `semanticWeight` ranges from 0 to 1, default 0.65. Use `compare` for three rankings with one query embedding.
 
-`queryNormalization` defaults to `auto`: normalize Unicode and spacing and lowercase ordinary words, keeping codes such as `AX-204` and internal capitals such as `iPhone`. Choose `preserve` for proper names or case-sensitive encoders, or `lowercase` to fold all tokens. This affects query input, not stored records or index compatibility. Keyword matching always ignores case and accents.
+`queryNormalization` defaults to `auto`: normalize Unicode and spacing and lowercase ordinary words, keeping codes such as `AX-204` and internal capitals such as `iPhone`. Choose `preserve` for proper names or case-sensitive encoders, or `lowercase` to fold all tokens. This affects query input, not stored records or index compatibility. Keyword matching folds case and Latin accents independently of the encoder. Keep vowel signs in other scripts intact.
 
 `topK` defaults to 5. `minScore` filters final scores between -1 and 1. Scores are not probabilities. Check labeled examples, including exact codes, similar products, paraphrases and queries that should not match. Avoid reporting a single blend as universally best.
 
