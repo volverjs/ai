@@ -1,64 +1,42 @@
 <script setup lang="ts">
-import { useAside } from '@/composables/useAside'
-import { useTheme } from '@/composables/useTheme'
-import { VvIcon, VvButton } from '@volverjs/ui-vue/components'
+import { VvButton, VvIcon } from '@volverjs/ui-vue/components'
 import { ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useAside } from '@/composables/useAside'
+import { useTheme } from '@/composables/useTheme'
 
 const { toggleDark, isThemeDark } = useTheme()
 const { toggleAside, isAsideOpen } = useAside()
 const mainEl = ref()
 
 const route = useRoute()
-watch(route, () => {
-    isAsideOpen.value = false
-    if (route.hash) {
-        const el = document.querySelector(route.hash)
-        if (el) {
-            el.scrollIntoView({
-                behavior: 'smooth',
-                block: 'start',
-            })
-            return
-        }
+const scrollToAnchor = () => {
+    const target = route.hash && document.getElementById(route.hash.slice(1))
+    if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
-    if (mainEl.value) {
+    else if (mainEl.value) {
         mainEl.value.scrollTop = 0
     }
-})
-const onResolve = () => {
-    setTimeout(() => {
-        if (route.hash) {
-            const el = document.querySelector(route.hash)
-            if (el) {
-                el.scrollIntoView({
-                    behavior: 'smooth',
-                    block: 'start',
-                })
-            }
-        }
-    }, 500)
 }
+watch(route, () => {
+    isAsideOpen.value = false
+    scrollToAnchor()
+}, { flush: 'post' })
 
 const mainMenu = [{
     name: 'Get started',
     children: [{
         name: 'Setup',
-        to: { name: '/[name]', params: {
-            name: 'setup',
-        } },
+        to: '/setup',
     }, {
         name: 'Translator',
-        to: { name: '/[name]', params: {
-            name: 'translator',
-        } },
+        to: '/translator',
         isNew: false,
         isDraft: false,
     }, {
         name: 'Remove Background',
-        to: { name: '/[name]', params: {
-            name: 'remove-background',
-        } },
+        to: '/remove-background',
         isNew: false,
         isDraft: false,
     }],
@@ -66,12 +44,12 @@ const mainMenu = [{
     name: 'Examples',
     children: [{
         name: 'Translator',
-        to: { name: '/examples/translator' },
+        to: '/examples/translator',
         isNew: false,
         isDraft: false,
     }, {
         name: 'Remove Background',
-        to: { name: '/examples/remove-background' },
+        to: '/examples/remove-background',
         isNew: false,
         isDraft: false,
     }],
@@ -96,10 +74,7 @@ const packageVersion = __PACKAGE_VERSION__
                 @click.stop="toggleAside()"
             />
             <RouterLink
-                :to="{ name: '/[name]',
-                       params: {
-                           name: 'index',
-                       } }"
+                to="/setup"
                 class="flex items-center"
                 title="Go to home"
             >
@@ -147,7 +122,10 @@ const packageVersion = __PACKAGE_VERSION__
                 class="off-canvas min-h-0"
                 :class="{ 'off-canvas--open': isAsideOpen }"
             >
-                <div
+                <button
+                    v-if="isAsideOpen"
+                    type="button"
+                    aria-label="Close navigation"
                     class="off-canvas__overlay"
                     @click.stop="toggleAside()"
                 />
@@ -225,11 +203,11 @@ const packageVersion = __PACKAGE_VERSION__
                 <RouterView v-slot="{ Component }" :key="route.path">
                     <template v-if="Component">
                         <Transition mode="out-in">
-                            <KeepAlive>
-                                <Suspense @resolve="onResolve">
+                            <div :key="route.path">
+                                <Suspense @resolve="scrollToAnchor">
                                     <component :is="Component" />
                                 </Suspense>
-                            </KeepAlive>
+                            </div>
                         </Transition>
                     </template>
                 </RouterView>

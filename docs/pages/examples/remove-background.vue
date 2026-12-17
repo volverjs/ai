@@ -15,8 +15,8 @@ import PjRemoveBackgroundExample from '@/components/PjRemoveBackgroundExample.vu
             <div class="preflight mb-lg">
                 <h3>Preview and Download</h3>
                 <p>
-                    This example shows how to use <code>@volverjs/ai</code> to remove background of an image with <a href="https://huggingface.co/briaai/RMBG-1.4" target="_blank"><code>briaai/RMBG-1.4</code></a>.
-                    Choose one from the available images or upload your own. The result will be displayed below and you can download it.
+                    Choose a portrait to remove the background using <a href="https://huggingface.co/Xenova/modnet" target="_blank">MODNet</a> (Apache 2.0).
+                    Selecting an image loads about 26 MB of weights on first use. Processing runs locally with WebGPU or WebAssembly.
                 </p>
             </div>
             <PjRemoveBackgroundExample />

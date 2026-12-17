@@ -1,3 +1,6 @@
+export { getInferenceCapabilities, modelInfo, models } from './models'
+export type { Device, ImageModel, ImageOptions, ModelId, RuntimeOptions } from './models'
+export { getTranslationCapabilities } from './providers/capabilities'
 export * from './RemoveBackground'
 export * from './Translator'
 export * from './types'

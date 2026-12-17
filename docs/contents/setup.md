@@ -3,7 +3,7 @@ index: 0
 hero: true
 section: Get Started
 title: Setup
-description: 'Volver AI is a Transformers.js wrapper for add AI capabilities to your web applications in a simple way with multithreading support.'
+description: 'Run translation and portrait background removal in the browser with TypeScript or Vue 3.'
 ---
 
 ### Install
@@ -26,22 +26,29 @@ Then you can import and instantiate the AI functionality you need.
 ```typescript
 import { Translator } from '@volverjs/ai'
 
-const translator = new Translator()
+const translator = new Translator({ model: 'Xenova/opus-mt-en-it' })
 ```
 
-The library automatically downloads and run the model inside a [Web Worker](https://developer.mozilla.org/en-US/docs/Web/API/Worker).
-Using a Web Worker allows the library to run the model in a separate thread, preventing the main thread from blocking.
+The default provider runs inference inside a [Web Worker](https://developer.mozilla.org/en-US/docs/Web/API/Worker). For translation you can also choose the browser's built-in Translator API. Native sessions run through the window API and never start a Transformers.js worker.
 
 <div class="vv-alert vv-alert--callout vv-alert--warning mb-lg">
   <div class="vv-alert__header">
     <div class="vv-alert__title">Warning</div>
   </div>
-  <div class="vv-alert__content">Any instance of the AI classes initializes a new Web Worker with the model and manages the communication between the main thread and the worker. If you need to use the <strong>same worker</strong> in multiple places, you can create a <strong>single instance</strong> and share it across your application.</div>
+  <div class="vv-alert__content">Reuse a Transformers.js instance to avoid loading multiple copies of the same model. Native translation sessions are specific to a language pair.</div>
 </div>
+
+### Migrating from 0.0.x
+
+Pass `model` to `Translator` and `useTranslator` when using Transformers.js. `Xenova/nllb-200-distilled-600M` is still available explicitly for non-commercial use. Native translation does not require a model ID. Background removal now defaults to `Xenova/modnet` for portraits. Select `briaai/RMBG-1.4` only if its license covers your use.
+
+### Model catalog and hosting
+
+`models` and `modelInfo(id)` expose revisions, licenses, weight sizes in bytes, tensor formats and supported devices. `getInferenceCapabilities(id)` checks whether a supported adapter is available before loading weights. Use the `modelBaseUrl` and `wasmBaseUrl` options to host model files and ONNX Runtime yourself. See the [catalog and mirror layout](https://github.com/volverjs/ai#migration-and-model-catalog) for exact paths.
 
 ### Model initialization
 
-The first time you instantiate the model, it will download the model files from [Hugging Face Hub](https://huggingface.co/docs/hub/index). This process can take a few seconds or minutes depending on the model size and your internet connection.
+For Transformers.js, the first call to `init()`, `translate()` or `predict()` loads the model from the browser cache or [Hugging Face Hub](https://huggingface.co/docs/hub/index). Check the model license and ask before starting a large download. Concurrent calls on one instance share initialization.
 
 ```typescript
 await translator.init()
@@ -51,20 +58,18 @@ Otherwise the model is initialized automatically when you call any method that r
 
 ### Download progress
 
-You can listen to the download progress of the model using the `progress` event.
+Each caller can supply its own progress handler, even during a shared download.
 
 ```typescript
-translator.on('progress', ({ file, progrees }) => {
-    console.log(`Download progress of ${file} is ${progress}%`)
-})
-```
-
-Or with `onProgress` initialization option.
-
-```typescript
-translator.init({
+await translator.init({
     onProgress: ({ file, progress }) => {
         console.log(`Download progress of ${file} is ${progress}%`)
     }
 })
 ```
+
+### Cancellation and cleanup
+
+Pass an `AbortSignal` to `init`, `translate` or `predict`. Calling `abort()` rejects only that caller's promise with `AbortError` by default. A shared download continues. Inference stops cooperatively, so GPU work may still complete. A model load failure allows a fresh `init()` on the same instance.
+
+Call `terminate()` to release a worker that you own. Termination and worker crashes reject pending calls and close the instance. Create a new instance to resume. In Vue, `cancel()` stops the current operation and a shared worker is released when its last scope ends.

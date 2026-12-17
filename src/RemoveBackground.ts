@@ -1,129 +1,78 @@
-import {
-    RemoveBackgroundAction,
-    WorkerStatus,
-    type WorkerOutputEvent,
-    type WorkerProgressEvent,
-    type WorkerReadyEvent,
-    type RemoveBackgroundResult,
-    type WorkerResultEvent,
-} from './types'
+import type { ImageOptions } from './models'
+import type { RemoveBackgroundInputEvent, RemoveBackgroundResult, RemoveBackgroundWorkerResult, WorkerProgressEvent } from './types'
+import { runtimeOptions } from './models'
+import { RemoveBackgroundAction } from './types'
 import { WorkerProxy } from './WorkerProxy'
 import RemoveBackgroundWorker from './workers/removeBackground?worker'
 
+type InitOptions = {
+    onProgress?: (progress: WorkerProgressEvent) => void
+    signal?: AbortSignal
+    canvas?: HTMLCanvasElement
+}
+
 export class RemoveBackground extends WorkerProxy<RemoveBackgroundResult> {
-    private _initialized = false
+    private _canvas?: HTMLCanvasElement
+    private surface?: OffscreenCanvas
+    private latestRenderKey?: string
 
-    constructor() {
+    private readonly options: ImageOptions
+
+    constructor(options: ImageOptions = {}) {
         super(new RemoveBackgroundWorker())
+        this.options = { ...runtimeOptions(options), model: options.model ?? 'Xenova/modnet' }
     }
 
-    public async init(
-        config?: {
-            onProgress?: (progress: WorkerProgressEvent) => void
-            signal?: AbortSignal
-            canvas?: HTMLCanvasElement
-        },
-    ) {
-        return new Promise<WorkerReadyEvent>((resolve) => {
-            if (this.ready) {
-                return resolve({
-                    status: WorkerStatus.Ready,
-                })
-            }
-            // add progress callback
-            const progressCallback = {
-                handler: (data?: WorkerOutputEvent<RemoveBackgroundResult>) => {
-                    if (data?.status === WorkerStatus.Progress) {
-                        config?.onProgress?.(data)
-                    }
-                },
-            }
-            this.on(WorkerStatus.Progress, progressCallback)
-            config?.signal?.addEventListener('abort', () => {
-                this.off(WorkerStatus.Progress, progressCallback)
-            })
-
-            // add ready callback
-            this.on(WorkerStatus.Ready, {
-                handler: (data) => {
-                    if (data?.status === WorkerStatus.Ready) {
-                        resolve(data)
-                        this.off(WorkerStatus.Progress, progressCallback)
-                    }
-                },
-            })
-
-            // send init request
-            if (!this._initialized) {
-                const canvas = config?.canvas?.transferControlToOffscreen()
-                this.worker.postMessage({
-                    action: RemoveBackgroundAction.Init,
-                    canvas,
-                }, canvas ? [canvas] : [])
-                this._initialized = true
-            }
-        })
+    public ownsCanvas(canvas: HTMLCanvasElement) {
+        return canvas === this._canvas
     }
 
-    public async predict(
-        url: string,
-        config?: {
-            canvas?: HTMLCanvasElement
-            type?: 'image/jpeg' | 'image/png' | 'image/webp'
-            quality?: number
-            onProgress?: (progress: WorkerProgressEvent) => void
-            signal?: AbortSignal
-        },
-    ) {
-        return new Promise<WorkerResultEvent<RemoveBackgroundResult>>((resolve, reject) => {
-            const key = crypto.randomUUID()
+    public init(config?: InitOptions) {
+        const canvas = config?.canvas
+        if (canvas && canvas !== this._canvas && (this._canvas || this.initializing || this.ready)) {
+            return Promise.reject(new DOMException('Bind a canvas on the first initialization or use a separate instance', 'InvalidStateError'))
+        }
+        return this.initialize(() => {
+            if (canvas && !this._canvas) {
+                this.surface = canvas.transferControlToOffscreen()
+                this._canvas = canvas
+            }
+            this.worker.postMessage({
+                action: RemoveBackgroundAction.Init,
+                options: this.options,
+            } satisfies RemoveBackgroundInputEvent)
+        }, config)
+    }
 
-            // add result callback
-            this.on(
-                WorkerStatus.Result,
-                {
-                    handler: (data) => {
-                        if (data?.status === WorkerStatus.Result) {
-                            resolve(data)
-                        }
-                    },
-                    key,
-                },
-            )
-
-            // add error callback
-            this.on(
-                WorkerStatus.Error,
-                {
-                    handler: (data) => {
-                        if (data?.status === WorkerStatus.Error) {
-                            reject(data.error)
-                        }
-                    },
-                    key,
-                },
-            )
-
-            config?.signal?.addEventListener('abort', () => {
-                this.off(WorkerStatus.Result, key)
-                this.off(WorkerStatus.Error, key)
-            })
-
-            // send translate request after init
-            this.init({
-                onProgress: config?.onProgress,
-                canvas: config?.canvas,
-            }).then(() => {
-                this.worker.postMessage({
-                    action: RemoveBackgroundAction.Predict,
-                    url,
-                    config: {
-                        type: config?.type,
-                        quality: config?.quality,
-                    },
-                    key,
-                })
-            })
-        })
+    public async predict(url: string, config?: InitOptions & {
+        render?: boolean
+        type?: 'image/jpeg' | 'image/png' | 'image/webp'
+        quality?: number
+    }) {
+        // Resolve relative inputs against the page, not the bundled worker asset.
+        const source = new URL(url, globalThis.document?.baseURI ?? globalThis.location.href)
+        await this.init(config)
+        const render = !!this.surface && config?.render !== false
+        const signal = config?.signal
+        const result: RemoveBackgroundWorkerResult = await this.request((key) => {
+            if (render) {
+                this.latestRenderKey = key
+            }
+            this.worker.postMessage({
+                action: RemoveBackgroundAction.Predict,
+                url: source.href,
+                render,
+                config: { type: config?.type, quality: config?.quality },
+                key,
+            } satisfies RemoveBackgroundInputEvent)
+        }, config)
+        signal?.throwIfAborted()
+        const { pixels, ...event } = result
+        if (pixels && this.surface && this.latestRenderKey === event.key && !this.terminated) {
+            this.surface.width = pixels.width
+            this.surface.height = pixels.height
+            this.surface.getContext('2d')!.putImageData(pixels, 0, 0)
+        }
+        return event
     }
 }

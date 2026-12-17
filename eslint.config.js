@@ -15,15 +15,17 @@ export default antfu({
         semi: false,
     },
     rules: {
-        'style/no-tabs': 'off',
-        'style/no-mixed-spaces-and-tabs': ['error', 'smart-tabs'],
-        'sort-imports': 'off',
         'antfu/top-level-function': 'off',
-        'perfectionist/sort-named-imports': 'off',
+        'antfu/reasonable-newline': 'off',
+        'style/no-tabs': 'off',
+        'style/no-mixed-spaces-and-tabs': 'off',
     },
-    extends: [
-        './.eslintrc-auto-import.json',
-    ],
+}, {
+    files: ['test/*.mjs'],
+    rules: {
+        'antfu/no-top-level-await': 'off',
+        'no-console': ['error', { allow: ['log', 'warn', 'error'] }],
+    },
 }, {
     ignores: ['.vscode', 'dist', 'node_modules'],
 })

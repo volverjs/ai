@@ -22,18 +22,24 @@ maintained with ❤️ by
 </div>
 
 ## Get Started
-Volver AI is an Hugging Face [Transformers.js](https://github.com/xenova/transformers.js) wrapper for add AI capabilities to your web applications in a simple way with multithreading support.
+Volver AI translates text using the [browser Translator API](https://developer.mozilla.org/en-US/docs/Web/API/Translator) or [Transformers.js](https://huggingface.co/docs/transformers.js). Background removal uses a separate Transformers.js worker. The TypeScript API works without Vue. Vue 3 composables are available from `@volverjs/ai/vue`.
+
+> [!IMPORTANT]
+> The MIT license covers the library code, not the models. [NLLB](https://huggingface.co/Xenova/nllb-200-distilled-600M) is CC BY-NC 4.0. Commercial use of [RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) requires a separate BRIA agreement. Neither is loaded by default. See [migration and model catalog](#migration-and-model-catalog).
+>
+> Inference runs locally. The first run may fetch model weights and runtime assets from external hosts. Remote image URLs also require network access. The [quantized NLLB encoder and decoder](https://huggingface.co/Xenova/nllb-200-distilled-600M/tree/main/onnx) total about 895 MB. Start loading only after the user opts in.
 
 - [Install](#install)
 - [Model initialization](#model-initialization)
 - [Download progress](#download-progress)
+- [Cancellation and cleanup](#cancellation-and-cleanup)
+- [Roadmap](#roadmap)
 - [Translator](#translator)
   - [Choose a model](#choose-a-model)
   - [Translate text](#translate-text)
   - [Listen updates](#listen-updates)
   - [Vue.js](#vuejs)
 - [Remove Background](#remove-background)
-  - [Create an instance](#create-an-instance)
   - [Process an image](#process-an-image)
   - [Canvas](#canvas)
   - [Vue.js](#vuejs-1)
@@ -56,21 +62,17 @@ npm i -s @volverjs/ai
 Then you can import and instantiate the AI functionality you need.
 
 ```typescript
-import { Translator, RemoveBackground } from '@volverjs/ai'
+import { RemoveBackground, Translator } from '@volverjs/ai'
 
-const translator = new Translator()
+const translator = new Translator({ model: 'Xenova/opus-mt-en-it' })
 const removeBackground = new RemoveBackground()
 ```
 
-The library automatically downloads and run the model inside a [Web Worker](https://developer.mozilla.org/en-US/docs/Web/API/Worker).
-Using a Web Worker allows the library to run the model in a separate thread, preventing the main thread from blocking.
-
-> [!WARNING]
-> Any instance of the AI classes initializes a new Web Worker with the model and manages the communication between the main thread and the worker. If you need to use the same worker in multiple places, you can create a single instance and share it across your application.
+These defaults use a dedicated [Web Worker](https://developer.mozilla.org/en-US/docs/Web/API/Worker) per instance. Reuse an instance to avoid loading the same model into memory multiple times. Native translation does not create a worker.
 
 ### Model initialization
 
-The first time you instantiate the model, it will download the model files from [Hugging Face Hub](https://huggingface.co/docs/hub/index). This process can take a few seconds or minutes depending on the model size and your internet connection.
+For Transformers.js, `init()` loads the model from the browser cache or [Hugging Face Hub](https://huggingface.co/docs/hub/index). Calls made while it loads share the same initialization attempt.
 
 ```typescript
 await translator.init()
@@ -80,35 +82,91 @@ Otherwise the model is initialized automatically when you call any method that r
 
 ### Download progress
 
-You can listen to the download progress of the model using the `progress` event.
+Each caller can supply a progress handler, even while another caller is loading the model.
 
 ```typescript
-translator.on('progress', ({ file, progrees }) => {
-    console.log(`Download progress of ${file} is ${progress}%`)
-})
-```
-
-Or with `onProgress` initialization option.
-
-```typescript
-translator.init({
+await translator.init({
     onProgress: ({ file, progress }) => {
         console.log(`Download progress of ${file} is ${progress}%`)
     }
 })
 ```
 
+### Cancellation and cleanup
+
+Pass an `AbortSignal` to `init`, `translate` or `predict`. For example, connect a cancel button to `controller.abort()` while processing a request:
+
+```typescript
+const controller = new AbortController()
+const task = translator.translate('Good morning', {
+    from: 'eng_Latn',
+    to: 'ita_Latn',
+    signal: controller.signal
+})
+
+try {
+    const { output } = await task
+    console.log(output)
+}
+catch (error) {
+    if (!controller.signal.aborted) {
+        throw error
+    }
+}
+```
+
+- Aborting rejects that caller's promise with the signal's reason (`AbortError` by default). Other callers and a shared model download continue. Stopping inference is cooperative: GPU work already in progress may still finish.
+- A failed model load rejects all its waiters. Call `init()` again to retry. An individual inference error only rejects that request.
+- Call `terminate()` to release a worker you own. Termination and worker crashes reject pending calls and close the instance. Use a new instance after that.
+- Vue handles inference rejections in the composable. `execute()` resolves to `undefined` on failure or cancellation. Check `error` for an inference failure and `initError` for a model load failure. `cancel()` does not set `isError`. The promise from an explicit `init()` still rejects.
+
 ## Translator
-Translator allows to convert text from one language to another with the AI model of your choice
+
+### Provider selection
+
+Transformers.js is the default engine and requires an explicit `model`. To prefer the browser API, probe a language pair first. The probe does not create sessions, load a worker or download weights.
+
+```typescript
+import { getTranslationCapabilities, Translator } from '@volverjs/ai'
+
+const options = {
+    provider: 'auto',
+    from: 'en',
+    to: 'it',
+    model: 'Xenova/opus-mt-en-it'
+} as const
+const choice = await getTranslationCapabilities(options)
+```
+
+Show the proposed `choice.provider`, `choice.download` and `choice.model` before requesting consent. `provider: null` means no suitable engine. The download field distinguishes `none`, a browser-managed language pack (`browser`) and a possibly cached Transformers.js model (`model-or-cache`). The probe does not verify that custom model files exist or fit in memory.
+
+```typescript
+// Call from a user gesture after approving the fallback model.
+async function translateLocally(text: string) {
+    const translator = new Translator({ ...options, allowFallback: true })
+    try {
+        const { output } = await translator.translate(text)
+        return { output, provider: translator.provider }
+    }
+    finally {
+        translator.terminate()
+    }
+}
+```
+
+- `native` uses the browser API only, in a secure context. Call `init()` or `translate()` directly from a click for downloads. Native translation returns a final result without intermediate `onUpdate` events. Only Transformers.js instances expose a usable `worker`.
+- `auto` checks availability again at initialization. If the browser does not answer the availability probe within five seconds, the result is `unknown` and no fallback starts. This limit does not apply to model downloads or translation. It prefers native even when a language pack must download. It only uses Transformers.js for a missing API or `unavailable` status with explicit `allowFallback: true`. Known policy blocks, probe errors, cancellation, denied permissions and runtime errors do not trigger a retry with another engine. Some policies appear as `unavailable`; pin the chosen provider if automatic fallback is inappropriate.
+- `native` and `auto` bind one pair per instance. Use BCP 47 tags such as `en-US` and `it` or the supported NLLB codes. The NLLB adapter maps language and script to its own codes. Fixed OPUS pairs must match the model direction. Other custom Transformers.js models receive the supplied codes unchanged.
+- `transformers` can still accept a different pair on each `translate` call. For repeated translations, reuse the instance and terminate it when finished.
 
 ### Choose a model
 
-By default, the library uses the [Xenova/nllb-200-distilled-600M](https://huggingface.co/Xenova/nllb-200-distilled-600M) model to translate text.
+To keep the multilingual model from 0.0.x, select [NLLB](https://huggingface.co/Xenova/nllb-200-distilled-600M) explicitly for non-commercial use.
 
 ```typescript
 import { Translator } from '@volverjs/ai'
 
-const translator = new Translator()
+const translator = new Translator({ model: 'Xenova/nllb-200-distilled-600M' })
 ```
 You can change the model by passing the `model` option to the constructor. You can find a list of available models [here](https://huggingface.co/models?pipeline_tag=translation&library=transformers.js&sort=downloads).
 
@@ -130,7 +188,7 @@ const translated = await translator.translate(text, {
 })
 ```
 
-For `Xenova/nllb-200-distilled-600M` model you can find the full list of supported languages [here](https://github.com/facebookresearch/flores/blob/main/flores200/README.md#languages-in-flores-200).
+For NLLB, use one of the 202 [language tokens in the pinned tokenizer](https://huggingface.co/Xenova/nllb-200-distilled-600M/blob/261c31d1a5732c67cdd16d80e8d6088507c7ccea/special_tokens_map.json) or a matching BCP 47 tag. For example, `ko` maps to `kor_Hang`. Use the exact token for language variants that share a browser alias.
 
 ### Listen updates
 
@@ -138,7 +196,8 @@ During the translation process, you can get the partial translation using the `o
 
 ```typescript
 const text = 'How are you?'
-const translated = await translator.translate(text, {
+const english = new Translator({ model: 'Xenova/opus-mt-en-it' })
+const translated = await english.translate(text, {
     from: 'eng_Latn',
     to: 'ita_Latn',
     onUpdate: ({ output }) => {
@@ -157,7 +216,7 @@ import { useTranslator } from '@volverjs/ai/vue'
 import { ref } from 'vue'
 
 const text = ref('')
-const { translate } = useTranslator()
+const { translate } = useTranslator({ model: 'Xenova/opus-mt-en-it' })
 const { result } = translate(text, {
     from: 'eng_Latn',
     to: 'ita_Latn'
@@ -181,10 +240,22 @@ const { translate } = useTranslator({
 })
 ```
 
-By default, a new worker is created for each `useTranslator` call. You can share the worker across multiple components by passing `global` option.
+The composable accepts the same provider options. Use `execute` from a button when the browser requires a user gesture. The `provider` ref identifies the active engine once ready.
+
+```typescript
+const { translate, provider } = useTranslator({
+    provider: 'native',
+    from: 'en',
+    to: 'it'
+})
+const { execute, result, cancel } = translate(undefined, { immediate: false })
+```
+
+`global: true` shares instances across scopes with matching provider, model, pair and fallback consent.
 
 ```typescript
 const { translate } = useTranslator({
+    model: 'Xenova/opus-mt-en-it',
     global: true
 })
 ```
@@ -197,15 +268,13 @@ const { result, progress } = translate(text, {
     from: 'eng_Latn',
     to: 'ita_Latn'
 })
-watch(progress, ({ file, progress: value }) => {
-    console.log(`Download of file ${file} with progress: ${value}%`)
-})
+watch(progress, files => console.log({ ...files }), { deep: true })
 ```
 
 To initialize the model manually, you can use the `init` method.
 
 ```typescript
-const { init } = useTranslator()
+const { init } = useTranslator({ model: 'Xenova/opus-mt-en-it' })
 const { isReady, progress } = init()
 ```
 
@@ -217,31 +286,18 @@ import { useTranslator } from '@volverjs/ai/vue'
 import { ref, watch } from 'vue'
 
 const text = ref('')
-const { translate } = useTranslator()
+const { translate } = useTranslator({ model: 'Xenova/opus-mt-en-it' })
 const {
     // Ref<string>
     // the partial translation and the final result
     result,
-    // Ref<{file: string, progress: number}[]>
-    // the download progress of the model
     progress,
-    // Ref<Error | undefined>
-    // the error object if an error occurs
     error,
-    // Ref<boolean>
-    // is true when an error occurs
     isError,
-    // Ref<boolean>
-    // is true when the model is downloading
     isLoading,
-    // Ref<boolean>
-    // is true when the model is ready
     isReady,
-    // Promise<string>
-    // the promise that resolves when the translation is completed
     promise,
-    // (text?: string) => Promise<string | undefined>
-    // manually execute the translation
+    cancel,
     execute
 } = translate(
     // Ref<string> | string | undefined
@@ -269,7 +325,8 @@ const {
 ```
 
 ## Remove Background
-Remove the background from an image uses [briaai/RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) as background removal AI model, designed to effectively separate foreground from background in a range of categories and image types.
+
+`new RemoveBackground()` now uses [MODNet](https://huggingface.co/Xenova/modnet) for portraits. For general subjects, choose `new RemoveBackground({ model: 'briaai/RMBG-1.4' })` explicitly after checking the [BRIA license](https://huggingface.co/briaai/RMBG-1.4). Both models support `device: 'auto'`, `'wasm'` or `'webgpu'`.
 
 ### Process an image
 To remove the background from an image, use the `predict` method passing the image URL.
@@ -289,7 +346,7 @@ You can customize the quality and the type of the output image using the `qualit
 The `quality` option accepts a number from 0 to 1, and the `type` option accepts the image MIME type.
 
 ```typescript
-const resultImageBlob = await removeBackground.predict(sourceImageURL, {
+const { output: resultImageBlob } = await removeBackground.predict(sourceImageURL, {
     quality: 0.5,
     type: 'image/webp'
 })
@@ -298,15 +355,16 @@ const resultImageURL = URL.createObjectURL(resultImageBlob)
 
 ### Canvas
 
-You can pass a canvas element in the DOM to the `predict` method to draw the result directly on the canvas.
+Bind a canvas on the first `init` or `predict` call of a fresh instance. Use a separate instance and a new canvas for a different drawing target. The worker processes the image, but the caller checks cancellation and request order before painting. Each successful request returns its own blob, even when only the latest request may paint.
 
 ```typescript
 const canvas = document.getElementById('canvas') as HTMLCanvasElement
-removeBackground.predict(sourceImageURL, { canvas })
+const canvasRemover = new RemoveBackground()
+await canvasRemover.predict(sourceImageURL, { canvas })
 ```
 
 > [!TIP]
-> `@volverjs/ai` use the [OffscreenCanvas API](https://web.dev/articles/offscreen-canvas) to delegate the image processing in the canvas to the worker thread.
+> `@volverjs/ai` uses [OffscreenCanvas](https://web.dev/articles/offscreen-canvas) for processing. If you send worker messages directly, replace the `init` canvas transfer with `render: true` on `predict`. The result includes `pixels` (`ImageData`) for your own rendering. The class handles this automatically.
 
 ### Vue.js
 
@@ -358,14 +416,11 @@ const { predict } = useRemoveBackground({
 })
 ```
 
-The model is initialized automatically when you use the `translate` function.
-To monitor the download progress, you can use the `progress` reactive property.
+`predict` initializes the model on first use. The progress ref maps each active file to a percentage.
 
 ```typescript
 const { resultUrl, progress } = predict(sourceImageURL)
-watch(progress, ({ file, progress: value }) => {
-    console.log(`Download of file ${file} with progress: ${value}%`)
-})
+watch(progress, files => console.log({ ...files }), { deep: true })
 ```
 
 To initialize the model manually, you can use the `init` method.
@@ -397,37 +452,19 @@ const {
     // Ref<string | undefined>
     // the processed image URL
     resultUrl,
-    // Ref<{file: string, progress: number}[]>
-    // the download progress of the model
     progress,
-    // Ref<Error | undefined>
-    // the error object if an error occurs
     error,
-    // Ref<boolean>
-    // is true when an error occurs
     isError,
-    // Ref<boolean>
-    // is true when the model is downloading
     isLoading,
-    // Ref<boolean>
-    // is true when the model is ready
     isReady,
-    // Promise<string>
-    // the promise that resolves when the removal is completed
     promise,
-    // (sourceUrl?: string) => <Promise<Blob | undefined>>
-    // manually execute the removal
+    cancel,
     execute
 } = predict(
-    // Ref<string> | string | undefined
-    // the source image URL
     sourceImageURL,
     {
-        // the source language
         canvas: canvasEl,
-        // the target language
         type: 'image/webp',
-        // number (default: 0.5)
         // the quality of the output image
         quality: 0.5,
         // boolean (default: true)
@@ -442,6 +479,80 @@ const {
     <canvas ref="canvasEl" />
 </template>
 ```
+
+## Migration and model catalog
+
+Changing from 0.0.x:
+
+- **Translation:** `new Translator()` and `useTranslator()` no longer silently fetch NLLB. Pass `model` before using Transformers.js, including as a fallback. For the previous behavior use `{ model: 'Xenova/nllb-200-distilled-600M' }` where the license permits it. Model-free browser translation uses `{ provider: 'native', from: 'en', to: 'it' }`.
+- **Images:** `new RemoveBackground()` now uses MODNet, a portrait model, not a general object segmenter. To retain the old behavior pass `{ model: 'briaai/RMBG-1.4' }` to the class or composable after reviewing the commercial terms.
+- **Vue:** install Vue 3.5 or later in the Vue 3 line if using `@volverjs/ai/vue`. It is an optional peer, not bundled with the core.
+
+| Model | Intended use | Weight files | Backend | License |
+| --- | --- | ---: | --- | --- |
+| [Xenova/opus-mt-en-it](https://huggingface.co/Xenova/opus-mt-en-it) | English to Italian | 128.6 MB | WASM, q8 | [Apache 2.0 upstream](https://huggingface.co/Helsinki-NLP/opus-mt-en-it) |
+| [Xenova/opus-mt-it-en](https://huggingface.co/Xenova/opus-mt-it-en) | Italian to English | 128.9 MB | WASM, q8 | [Apache 2.0 upstream](https://huggingface.co/Helsinki-NLP/opus-mt-it-en) |
+| [Xenova/nllb-200-distilled-600M](https://huggingface.co/Xenova/nllb-200-distilled-600M) | Multilingual research | 894.6 MB | WASM, q8 | CC BY-NC 4.0 |
+| [Xenova/modnet](https://huggingface.co/Xenova/modnet) | Portraits | 25.9 MB | WebGPU or WASM, fp32 | Apache 2.0 |
+| [briaai/RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) | General subjects | 176.2 MB | WebGPU or WASM, fp32 | BRIA commercial agreement required for commercial use |
+
+Sizes exclude tokenizers, configuration and runtime files. OPUS license links refer to the original models; the ONNX conversions do not declare separate license metadata. Check distribution rights before hosting weights. The exported `models` and `modelInfo(id)` expose the pinned revision and exact weight bytes. Custom translation models are outside this catalog.
+
+```typescript
+import { getInferenceCapabilities, models, RemoveBackground } from '@volverjs/ai'
+
+const model = 'Xenova/modnet'
+const { device } = await getInferenceCapabilities(model)
+console.log(device, models[model].revision)
+const remover = new RemoveBackground({
+    model,
+    device: 'auto',
+    modelBaseUrl: '/models/',
+    wasmBaseUrl: '/ort/'
+})
+```
+
+`auto` checks for a usable WebGPU adapter on supported models, otherwise selects WebAssembly. A forced device never silently switches. The probe does not test driver stability, memory or model accuracy. A runtime error does not trigger a second download. The worker needs a secure context, module workers and WebAssembly; image processing also needs OffscreenCanvas.
+
+### Self-hosted assets
+
+Both classes and composables accept the two optional asset roots above. Set **both** to avoid external model and ONNX Runtime requests. Use trusted HTTP(S) directories without credentials, queries or fragments. The runtime directory serves executable JavaScript. Never take it from user input. Configure CORS when serving assets across origins. Relative image URLs resolve against the page base URL. Remote input image URLs still cause a fetch. For completely local inputs, pass a `File` to the Vue composable or a blob URL to the core.
+
+- Mirror the Hugging Face repository layout under `modelBaseUrl/<model-id>/resolve/<revision>/`. For example, `models/Xenova/modnet/resolve/fa2fa546052fba4c08921230a26cc69a333fca12/`. Keep `config.json` and the model-specific JSON files. For MODNet include `preprocessor_config.json` and `onnx/model.onnx`. For OPUS include `tokenizer.json`, `tokenizer_config.json`, `generation_config.json`, `onnx/encoder_model_quantized.onnx` and `onnx/decoder_model_merged_quantized.onnx`.
+- Under `wasmBaseUrl`, serve `ort-wasm-simd-threaded.asyncify.mjs` and `ort-wasm-simd-threaded.asyncify.wasm` from the exact `onnxruntime-web` version in the lockfile. Include the same pair without `.asyncify` for older Safari. Serve `.wasm` as `application/wasm`, `.mjs` as JavaScript and support byte ranges on weights.
+- Browser caches can be evicted. The library does not install a service worker or cache the application shell. See [release checks](test/RELEASE.md) for the actual offline scope and tested environments.
+
+## Roadmap
+
+See [GitHub Releases](https://github.com/volverjs/ai/releases) for published versions.
+
+### 0.1.0: Reliable browser inference
+
+- [x] Share initialization per worker, report progress to each caller, isolate request failures and allow retries. Reject outstanding calls on worker failure or termination.
+- [x] Cancel individual jobs, ignore stale completions in Vue, pool translators by model and release workers and object URLs on scope disposal.
+- [x] Keep `Translator`, `RemoveBackground` and the Vue entry point. Explain model terms and require a user action for demo downloads.
+- [x] Refresh the runtime and align CI with pinned pnpm. Verify Node 22 and 24, a packed TypeScript and Vue consumer, and browser behavior on Chrome 158.
+- [x] Document the model catalog, revision pins, licensing, model sizes, supported devices and self-hosted paths. Remove implicit restricted models and document the migration.
+- [x] Add native and Transformers.js translation providers, pair-level capability checks, language normalization and opt-in fallback. Exercise the selection rules in tests and show the proposed engine before starting the playground translation.
+- [x] Test missing adapters, cold downloads, cache reuse, interrupted loading and reloads without the model server. Verify live WASM, WebGPU and native translation on Chrome.
+
+**Release checks:** [Results, limitations and reproduction steps](test/RELEASE.md). OPUS and MODNet passed on WebAssembly in Chrome 158, Firefox 162 and Safari 26.6.1 on macOS. Chrome also passed WebGPU and native translation. Mobile devices remain unverified.
+
+### 0.2.0: Semantic search
+
+- [ ] Build `useEmbedding` and `useSemanticSearch` on a framework-independent in-memory index. Support stable item IDs, selected fields, top-k results and cancellable indexing.
+- [ ] Ship a playground for local JSON and CSV files. Compare keyword and semantic results on labeled Italian and English queries. Measure relevance at k, indexing time, query latency and peak memory on desktop and mobile before adding classification.
+- [ ] Add optional index persistence only after the in-memory path works. Invalidate vectors when the model, revision, pooling, normalization, field selection or input changes, even when vector dimensions match. Provide a clear-index action.
+
+### 0.3.0: Language and voice
+
+- [ ] Add local language detection and transcription. Verify that audio stays on device and microphone access ends on cancellation. Export text and timed subtitles.
+- [ ] Extend the YAML demo to nested YAML and JSON. Compare source and target locales, preserve placeholders and plural forms, and export only reviewed changes. Test round trips with real Vue I18n fixtures.
+
+### 0.4.0: Vision
+
+- [ ] Evaluate commercially usable background removal models against difficult edges and transparent outputs. Keep explicit canvas ownership and bound memory across batches.
+- [ ] Promote captioning and OCR from experiments only after checking model terms, memory, accuracy and review workflows. Keep each download optional and independent of background removal.
 
 ## Documentation
 To learn more about `@volverjs/ai`, check [its documentation](https://volverjs.github.io/ai).

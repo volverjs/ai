@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import PjProgress from '@/components/PjProgress.vue'
 import { VvButton, VvButtonGroup } from '@volverjs/ui-vue/components'
-import { ref } from 'vue'
+import { onScopeDispose, ref, watch } from 'vue'
+import PjProgress from '@/components/PjProgress.vue'
 import { useRemoveBackground } from '~/vue'
+import CaptionWorker from './imageCaption?worker'
 
 const DEFAULT_IMAGES = ['https://images.unsplash.com/photo-1494697536454-6f39e2cc972d?q=80&w=1024', 'https://images.unsplash.com/photo-1600352774373-7b992e5189de?q=80&w=1024', 'https://images.unsplash.com/photo-1492633423870-43d1cd2775eb?q=80&w=1024', 'https://images.unsplash.com/photo-1558981001-792f6c0d5068?q=80&w=1024']
 
@@ -10,10 +11,49 @@ const canvasEl = ref<HTMLCanvasElement>()
 const inputEl = ref<HTMLInputElement>()
 const { predict, progress } = useRemoveBackground()
 
-const selectedUrl = ref()
-const { isLoading, resultUrl } = predict(selectedUrl, {
+const selectedUrl = ref<string>()
+const { isLoading, resultUrl, error } = predict(selectedUrl, {
     canvas: canvasEl,
 })
+
+const caption = ref('')
+const captionLoading = ref(false)
+let captionWorker: Worker | undefined
+const stopCaption = () => {
+    captionWorker?.terminate()
+    captionWorker = undefined
+    captionLoading.value = false
+}
+onScopeDispose(stopCaption)
+watch(selectedUrl, () => {
+    stopCaption()
+    caption.value = ''
+}, { flush: 'sync' })
+const describeImage = () => {
+    const url = selectedUrl.value
+    if (!url || captionLoading.value) {
+        return
+    }
+    const failure = 'Could not generate a caption. Check GPU support and the model download.'
+    try {
+        const worker = new CaptionWorker()
+        captionWorker = worker
+        captionLoading.value = true
+        const finish = (text: string | null) => {
+            if (worker === captionWorker) {
+                caption.value = text ?? failure
+                stopCaption()
+            }
+        }
+        worker.onmessage = event => finish(event.data)
+        worker.onerror = worker.onmessageerror = () => finish(null)
+        worker.postMessage(url)
+    }
+    catch {
+        stopCaption()
+        caption.value = failure
+    }
+}
 
 const onClickDownload = () => {
     const a = document.createElement('a')
@@ -23,35 +63,40 @@ const onClickDownload = () => {
 }
 const onClickClear = () => {
     selectedUrl.value = undefined
+    if (inputEl.value) {
+        inputEl.value.value = ''
+    }
 }
 const onClickUpload = () => {
     const input = document.getElementById('droparea') as HTMLInputElement
     input.click()
 }
+const releaseFile = (url?: string) => {
+    if (url?.startsWith('blob:')) {
+        URL.revokeObjectURL(url)
+    }
+}
+watch(selectedUrl, (_, previous) => releaseFile(previous), { flush: 'sync' })
+onScopeDispose(() => releaseFile(selectedUrl.value))
 const readFile = (file?: File) => {
-    if (!file) {
-        return
+    if (file) {
+        selectedUrl.value = URL.createObjectURL(file)
     }
-    const reader = new FileReader()
-    reader.onload = () => {
-        selectedUrl.value = reader.result as string
-    }
-    reader.readAsDataURL(file)
 }
 const onChange = (event: Event) => {
     const target = event.target as HTMLInputElement
     readFile(target.files?.[0])
 }
 const isDragging = ref(false)
-function onDragenter() {
+const onDragenter = () => {
     isDragging.value = true
 }
 
-function onDragleave() {
+const onDragleave = () => {
     isDragging.value = false
 }
 
-function onDrop(event: DragEvent) {
+const onDrop = (event: DragEvent) => {
     if (!event.dataTransfer?.files) {
         return
     }
@@ -84,13 +129,13 @@ function onDrop(event: DragEvent) {
                 <div class="relative h-full">
                     <canvas
                         ref="canvasEl" class="absolute inset-0 w-full" :class="{
-                            'opacity-0': isLoading || !selectedUrl,
+                            'opacity-0': isLoading || !selectedUrl || !resultUrl || !!error,
                         }"
                     />
                     <img
                         class="h-full"
                         :src="selectedUrl" :class="{
-                            'opacity-0': !isLoading,
+                            'opacity-0': !isLoading && !error,
                         }"
                     >
                 </div>
@@ -112,9 +157,19 @@ function onDrop(event: DragEvent) {
             Loading...
         </small>
     </div>
-    <VvButtonGroup v-if="resultUrl">
-        <VvButton label="Download" icon="akar-icons:download" modifiers="action" :disabled="isLoading" @click="onClickDownload" />
-        <VvButton v-if="selectedUrl" modifiers="action-quiet" icon="akar-icons:x-small" label="Clear" :disabled="isLoading" @click="onClickClear" />
+    <p v-if="error" role="alert">
+        {{ error.message }}
+    </p>
+    <VvButtonGroup v-if="selectedUrl">
+        <VvButton v-if="resultUrl && !error" label="Download" icon="akar-icons:download" modifiers="action" :disabled="isLoading" @click="onClickDownload" />
+        <VvButton modifiers="action-quiet" icon="akar-icons:x-small" label="Clear" @click="onClickClear" />
     </VvButtonGroup>
     <PjProgress :progress />
+    <div v-if="selectedUrl">
+        <p>Experimental captions use Florence-2 and require WebGPU and a separate download of about 1.1 GB.</p>
+        <VvButton label="Generate caption" :loading="captionLoading" :disabled="isLoading || captionLoading" @click="describeImage" />
+        <output v-if="caption" class="block">
+            {{ caption }}
+        </output>
+    </div>
 </template>

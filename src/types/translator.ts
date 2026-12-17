@@ -1,7 +1,4 @@
-import type {
-    PretrainedOptions,
-    TextGenerationConfig,
-} from '@xenova/transformers'
+import type { RuntimeOptions } from '../models'
 
 export enum TranslatorAction {
     Init = 'init',
@@ -10,23 +7,30 @@ export enum TranslatorAction {
 
 export type TranslatorInitEvent = {
     action: TranslatorAction.Init
-    model?: string
-    options?: Omit<PretrainedOptions, 'progress_callback'>
+    model: string
+    runtime?: RuntimeOptions
+    options?: {
+        revision?: string
+        cache_dir?: string
+        local_files_only?: boolean
+        [option: string]: unknown
+    }
 }
 
 export type TranslatorTranslateEvent = {
     action: TranslatorAction.Translate
     text: string
-    config: Omit<
-        TextGenerationConfig & {
-            tgt_lang?: string
-            src_lang?: string
-        },
-        'callback_function'
-    >
+    config: {
+        tgt_lang?: string
+        src_lang?: string
+        max_length?: number
+        max_new_tokens?: number
+        [option: string]: unknown
+    }
     key: string
 }
 
-export type TranslatorInputEvent =
-    | TranslatorInitEvent
-    | TranslatorTranslateEvent
+export type TranslatorInputEvent
+    = | TranslatorInitEvent
+        | TranslatorTranslateEvent
+        | { action: 'cancel', key: string }

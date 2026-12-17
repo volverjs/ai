@@ -1,150 +1,137 @@
-import {
-    TranslatorAction,
-    WorkerStatus,
-    type WorkerOutputEvent,
-    type WorkerProgressEvent,
-    type WorkerReadyEvent,
-    type WorkerResultEvent,
-    type WorkerUpdateEvent,
-} from './types'
+import type { TranslationEngine, TranslationOptions, TranslationPair, WorkerOutputEvent, WorkerProgressEvent, WorkerUpdateEvent } from './types'
+import { getTranslationCapabilities } from './providers/capabilities'
+import { modelPair, nativePair } from './providers/languages'
+import { NativeTranslationProvider } from './providers/NativeTranslationProvider'
+import { TransformersTranslationProvider } from './providers/TransformersTranslationProvider'
+import { WorkerStatus } from './types'
 import { WorkerProxy } from './WorkerProxy'
-import TranslatorWorker from './workers/translator?worker'
 
 export class Translator extends WorkerProxy {
-    private _initialized = false
-    private _model?: string
+    private readonly options: TranslationOptions
+    private native?: NativeTranslationProvider
+    private transformers?: TransformersTranslationProvider
 
-    constructor(config?: {
-        model?: string
-    }) {
-        super(new TranslatorWorker())
-        this._model = config?.model
+    constructor(options: TranslationOptions = {}) {
+        super()
+        this.options = { ...options }
+        if (!options.provider || options.provider === 'transformers') {
+            this.attachTransformers()
+        }
     }
 
-    public async init(config?: {
+    get provider(): TranslationEngine | undefined {
+        if (this.transformers) {
+            return 'transformers'
+        }
+        return this.native ? 'native' : undefined
+    }
+
+    private attachTransformers() {
+        const provider = new TransformersTranslationProvider(this.options)
+        this.attachWorker(provider.worker)
+        this.transformers = provider
+        return provider
+    }
+
+    private async selectProvider() {
+        const options = this.options
+        if (options.provider !== 'native' && options.provider !== 'auto') {
+            throw new DOMException('Missing translation provider', 'InvalidStateError')
+        }
+        const pair = nativePair(options)
+        if (options.provider === 'auto') {
+            const choice = await getTranslationCapabilities(options)
+            if (!this.hasWaiters || this.terminated) {
+                throw new DOMException('Provider selection cancelled', 'AbortError')
+            }
+            if (choice.native === 'blocked') {
+                throw new DOMException('Translation is blocked by Permissions Policy', 'NotAllowedError')
+            }
+            if (!choice.provider) {
+                throw new DOMException('No supported translation provider', 'NotSupportedError')
+            }
+            if (choice.provider === 'transformers') {
+                if (options.allowFallback !== true) {
+                    throw new DOMException(`Confirm the ${choice.model} model download with allowFallback`, 'NotAllowedError')
+                }
+                this.attachTransformers().init()
+                return
+            }
+        }
+        const native = new NativeTranslationProvider()
+        this.native = native
+        try {
+            await native.init(pair, event => this.publish(event))
+            this.publish({ status: WorkerStatus.Ready })
+        }
+        catch (error) {
+            native.terminate()
+            this.native = undefined
+            throw error
+        }
+    }
+
+    protected override publish(data: WorkerOutputEvent) {
+        // Drop the failed automatic choice before an error handler can retry.
+        if (data.status === WorkerStatus.Error && !data.key && this.initializing && this.options.provider === 'auto' && this.transformers) {
+            this.detachWorker()
+            this.transformers = undefined
+        }
+        super.publish(data)
+    }
+
+    public init(config?: {
         onProgress?: (progress: WorkerProgressEvent) => void
         signal?: AbortSignal
     }) {
-        return new Promise<WorkerReadyEvent>((resolve) => {
-            if (this.ready) {
-                return resolve({
-                    status: WorkerStatus.Ready,
-                })
+        return this.initialize(() => {
+            if (this.transformers) {
+                this.transformers.init()
+                return
             }
-            // add progress callback
-            const progressCallback = {
-                handler: (data?: WorkerOutputEvent) => {
-                    if (data?.status === WorkerStatus.Progress) {
-                        config?.onProgress?.(data)
-                    }
-                },
-            }
-            this.on(WorkerStatus.Progress, progressCallback)
-            config?.signal?.addEventListener('abort', () => {
-                this.off(WorkerStatus.Progress, progressCallback)
-            })
-
-            // add ready callback
-            this.on(WorkerStatus.Ready, {
-                handler: (data) => {
-                    if (data?.status === WorkerStatus.Ready) {
-                        resolve(data)
-                        this.off(WorkerStatus.Progress, progressCallback)
-                    }
-                },
-            })
-
-            // send init request
-            if (!this._initialized) {
-                this.worker.postMessage({
-                    action: TranslatorAction.Init,
-                    model: this._model,
-                })
-                this._initialized = true
-            }
-        })
+            this.selectProvider().catch(error => this.publish({ status: WorkerStatus.Error, error }))
+        }, config)
     }
 
-    public async translate(
-        text: string,
-        config: {
-            from: string
-            to: string
-            onProgress?: (progress: WorkerProgressEvent) => void
-            onUpdate?: (update: WorkerUpdateEvent) => void
-            signal?: AbortSignal
-        },
-    ) {
-        return new Promise<WorkerResultEvent<string>>((resolve, reject) => {
-            const key = crypto.randomUUID()
-
-            // add update callback
-            const updateCallback = {
-                handler: (data?: WorkerOutputEvent) => {
-                    if (data?.status === WorkerStatus.Update) {
-                        config.onUpdate?.(data)
-                    }
-                },
-                key,
+    public async translate(text: string, config: Partial<TranslationPair> & {
+        onProgress?: (progress: WorkerProgressEvent) => void
+        onUpdate?: (update: WorkerUpdateEvent) => void
+        signal?: AbortSignal
+    } = {}) {
+        const from = config.from ?? this.options.from
+        const to = config.to ?? this.options.to
+        if (!from || !to) {
+            throw new TypeError('Provide source and target languages')
+        }
+        const pair = { from, to }
+        if (this.options.provider === 'native' || this.options.provider === 'auto') {
+            const requested = nativePair(pair)
+            const bound = nativePair(this.options)
+            if (requested.from !== bound.from || requested.to !== bound.to) {
+                throw new RangeError('Create a new translator for a different language pair')
             }
-            this.on(
-                WorkerStatus.Update,
-                updateCallback,
-            )
-
-            // add error callback
-            const errorCallback = {
-                handler: (data?: WorkerOutputEvent) => {
-                    if (data?.status === WorkerStatus.Error) {
-                        reject(data.error)
-                        this.off(WorkerStatus.Update, key)
-                        this.off(WorkerStatus.Result, key)
-                    }
-                },
-                key,
+        }
+        else {
+            modelPair(pair, this.options.model)
+        }
+        await this.init(config)
+        return this.request((key) => {
+            if (this.native) {
+                this.native.translate(text, config.signal).then(
+                    output => this.publish({ status: WorkerStatus.Result, output, key }),
+                    error => this.publish({ status: WorkerStatus.Error, error, key }),
+                )
             }
-            this.on(
-                WorkerStatus.Error,
-                errorCallback,
-            )
-
-            // add result callback
-            const resultCallback = {
-                handler: (data?: WorkerOutputEvent) => {
-                    if (data?.status === WorkerStatus.Result) {
-                        resolve(data)
-                        this.off(WorkerStatus.Update, key)
-                        this.off(WorkerStatus.Error, key)
-                    }
-                },
-                key,
+            else {
+                this.transformers!.translate(text, pair, key)
             }
+        }, config)
+    }
 
-            this.on(
-                WorkerStatus.Result,
-                resultCallback,
-            )
-
-            config?.signal?.addEventListener('abort', () => {
-                this.off(WorkerStatus.Update, key)
-                this.off(WorkerStatus.Result, key)
-                this.off(WorkerStatus.Error, key)
-            })
-
-            // send translate request after init
-            this.init({
-                onProgress: config.onProgress,
-            }).then(() => {
-                this.worker.postMessage({
-                    action: TranslatorAction.Translate,
-                    text,
-                    config: {
-                        src_lang: config.from,
-                        tgt_lang: config.to,
-                    },
-                    key,
-                })
-            })
-        })
+    public override terminate() {
+        if (!this.terminated) {
+            super.terminate()
+            this.native?.terminate()
+        }
     }
 }

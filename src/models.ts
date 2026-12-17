@@ -1,0 +1,79 @@
+export const models = {
+    'Xenova/opus-mt-en-it': {
+        task: 'translation',
+        revision: '075406e3c8c2c30634d4a1bd8f00c21d9e162011',
+        license: 'Apache-2.0 (upstream)',
+        weightsBytes: 128567498,
+        dtype: 'q8',
+        devices: ['wasm'],
+    },
+    'Xenova/opus-mt-it-en': {
+        task: 'translation',
+        revision: 'fd0b89b9c052adc1f2f64152f555aa17353728be',
+        license: 'Apache-2.0 (upstream)',
+        weightsBytes: 128921130,
+        dtype: 'q8',
+        devices: ['wasm'],
+    },
+    'Xenova/nllb-200-distilled-600M': {
+        task: 'translation',
+        revision: '261c31d1a5732c67cdd16d80e8d6088507c7ccea',
+        license: 'CC-BY-NC-4.0',
+        weightsBytes: 894626254,
+        dtype: 'q8',
+        devices: ['wasm'],
+    },
+    'Xenova/modnet': {
+        task: 'background-removal',
+        revision: 'fa2fa546052fba4c08921230a26cc69a333fca12',
+        license: 'Apache-2.0',
+        weightsBytes: 25888640,
+        dtype: 'fp32',
+        devices: ['webgpu', 'wasm'],
+    },
+    'briaai/RMBG-1.4': {
+        task: 'background-removal',
+        revision: 'da1d078376e6691105a5530a374a010627fc60b5',
+        license: 'BRIA RMBG 1.4 (commercial agreement required)',
+        weightsBytes: 176153355,
+        dtype: 'fp32',
+        devices: ['webgpu', 'wasm'],
+    },
+} as const
+
+export type ModelId = keyof typeof models
+export type ImageModel = { [K in ModelId]: (typeof models)[K]['task'] extends 'background-removal' ? K : never }[ModelId]
+export type Device = 'wasm' | 'webgpu'
+export type RuntimeOptions = {
+    device?: Device | 'auto'
+    modelBaseUrl?: string
+    wasmBaseUrl?: string
+}
+export type ImageOptions = RuntimeOptions & { model?: ImageModel }
+
+export const modelInfo = (id: string) => Object.hasOwn(models, id) ? models[id as ModelId] : undefined
+
+export const runtimeOptions = (options: RuntimeOptions) => ({
+    device: options.device,
+    modelBaseUrl: options.modelBaseUrl,
+    wasmBaseUrl: options.wasmBaseUrl,
+})
+
+export const getInferenceCapabilities = async (id: string, requested: RuntimeOptions['device'] = 'auto') => {
+    const model = modelInfo(id)
+    const supported: readonly Device[] = model?.devices ?? ['wasm']
+    const wasm = typeof WebAssembly !== 'undefined'
+    let webgpu = false
+    // ONNX Runtime Web also requires WebAssembly for its WebGPU backend.
+    if (wasm && requested !== 'wasm' && supported.includes('webgpu')) {
+        try {
+            webgpu = !!await globalThis.navigator?.gpu?.requestAdapter()
+        }
+        catch {
+            webgpu = false
+        }
+    }
+    const fallback = requested !== 'webgpu' && wasm ? 'wasm' : null
+    const device = webgpu ? 'webgpu' : fallback
+    return { model, device, wasm, webgpu } as const
+}

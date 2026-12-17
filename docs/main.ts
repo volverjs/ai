@@ -1,7 +1,6 @@
-import { createHead } from '@unhead/vue'
+import { createHead } from '@unhead/vue/client'
 import { VolverPlugin } from '@volverjs/ui-vue'
 import { normal } from '@volverjs/ui-vue/icons'
-import { setupLayouts } from 'virtual:generated-layouts'
 import { createApp } from 'vue'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { routes } from 'vue-router/auto-routes'
@@ -21,7 +20,7 @@ routes.push({
 })
 const router = createRouter({
     history: createWebHashHistory(import.meta.env.BASE_URL),
-    routes: setupLayouts(routes),
+    routes,
     linkActiveClass: 'selected',
     linkExactActiveClass: 'current',
     scrollBehavior() {

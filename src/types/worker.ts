@@ -23,7 +23,7 @@ export type WorkerProgressEvent = {
     loaded: number
     progress: number
     total: number
-    task: string
+    task?: string
 }
 
 export type WorkerInitiateEvent = {
@@ -35,7 +35,7 @@ export type WorkerInitiateEvent = {
 export type WorkerErrorEvent = {
     status: WorkerStatus.Error
     error: Error
-    key: string
+    key?: string
 }
 
 export type WorkerResultEvent<T = string> = {

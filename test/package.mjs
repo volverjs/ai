@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { createReadStream, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { extname, join, resolve } from 'node:path'
+import process from 'node:process'
+import { build } from 'vite'
+
+const app = mkdtempSync(join(tmpdir(), 'ai-consumer-'))
+const run = (bin, args) => execFileSync(bin, args, { stdio: 'inherit' })
+run('pnpm', ['pack', '--pack-destination', app])
+const archive = readdirSync(app).find(name => name.endsWith('.tgz'))
+assert(archive)
+writeFileSync(join(app, 'package.json'), JSON.stringify({ type: 'module', private: true }))
+run('npm', ['install', '--prefix', app, '--offline', '--ignore-scripts', '--no-audit', '--no-fund', join(app, archive)])
+const deps = join(app, 'node_modules')
+assert(!existsSync(join(deps, 'vue')) && !existsSync(join(deps, '@huggingface/transformers')))
+const entry = join(app, 'check.ts')
+const check = () => run('tsc', ['--ignoreConfig', '--strict', '--module', 'esnext', '--moduleResolution', 'bundler', '--target', 'es2022', '--noEmit', entry])
+const core = `import { Translator, RemoveBackground, getTranslationCapabilities, models } from '@volverjs/ai'
+const options = { provider: 'auto', from: 'en', to: 'it', model: 'Xenova/opus-mt-en-it', allowFallback: true } as const
+const info = await getTranslationCapabilities(options)
+const text: string = (await new Translator(options).translate('Good morning')).output
+const image: Blob = (await new RemoveBackground().predict('blob:local')).output
+const revision: string = models['Xenova/modnet'].revision`
+writeFileSync(entry, core)
+check()
+symlinkSync(realpathSync('node_modules/vue'), join(deps, 'vue'), 'junction')
+writeFileSync(entry, `${core}
+import { useTranslator, useRemoveBackground } from '@volverjs/ai/vue'
+import { ref } from 'vue'
+const result: string = useTranslator(options).translate(ref('Hello')).result.value
+const url: string | undefined = useRemoveBackground().predict(ref('blob:local')).resultUrl.value`)
+check()
+writeFileSync(join(app, 'index.html'), '<!doctype html><meta charset="utf-8"><button id="recovery">Test interrupted loading first</button> <button id="native">Test native</button> <button id="wasm">Test WASM</button> <button id="webgpu">Test GPU</button> <button id="concurrent">Test concurrent canvas</button><pre></pre><script type="module" src="/browser.mjs"></script>')
+writeFileSync(join(app, 'browser.mjs'), readFileSync(new URL('./browser.mjs', import.meta.url)))
+await build({ root: app, configFile: false, logLevel: 'warn' })
+const output = join(app, 'dist')
+const assets = readdirSync(join(output, 'assets'))
+for (const name of ['translator', 'removeBackground']) {
+    const worker = assets.find(file => file.startsWith(`${name}-`) && file.endsWith('.js'))
+    assert(worker, `Missing ${name} worker`)
+    assert(statSync(join(output, 'assets', worker)).size < 2_000_000, 'Unexpected inline model or WASM binary')
+}
+console.log('PASS: independent core types, Vue types, Vite bundle and worker assets')
+
+if (process.argv[2] === '--browser') {
+    const mirror = process.argv[3]
+    assert(mirror && statSync(mirror, { throwIfNoEntry: false })?.isDirectory(), 'Pass a local model mirror as the last argument')
+    const root = realpathSync(mirror)
+    const runtime = createRequire(import.meta.resolve('@huggingface/transformers'))
+    const mime = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html', '.json': 'application/json', '.wasm': 'application/wasm' }
+    let offline = false
+    const server = createServer((req, res) => {
+        const host = `127.0.0.1:${server.address().port}`
+        if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== `http://${host}`)) {
+            res.writeHead(403).end()
+            return
+        }
+        const path = req.url === '/' ? '/index.html' : req.url
+        if (!['GET', 'HEAD'].includes(req.method) || !/^\/[\w./-]+$/.test(path) || path.includes('..')) {
+            console.error('Unexpected request method or path')
+            res.writeHead(400).end()
+            return
+        }
+        if (path === '/offline' || path === '/online') {
+            offline = path === '/offline'
+            res.writeHead(204).end()
+            return
+        }
+        let file = join(output, path)
+        if (path.startsWith('/models/')) {
+            if (!/^\/models\/Xenova\/(?:modnet|opus-mt-en-it)\/resolve\/[a-f0-9]{40}\/(?:onnx\/)?[\w-]+\.(?:json|onnx)$/.test(path)) {
+                res.writeHead(400).end()
+                return
+            }
+            file = resolve(root, path.slice('/models/'.length))
+            if (existsSync(file)) {
+                file = realpathSync(file)
+                if (!file.startsWith(`${root}/`)) {
+                    res.writeHead(403).end()
+                    return
+                }
+            }
+        }
+        if (/^\/ort\/ort-wasm-simd-threaded(?:\.asyncify)?\.(?:wasm|mjs)$/.test(path)) {
+            file = runtime.resolve(`onnxruntime-web/${path.slice(5)}`)
+        }
+        if (offline && (path.startsWith('/models/') || path.startsWith('/ort/'))) {
+            res.writeHead(503).end()
+            return
+        }
+        if (!existsSync(file) || !statSync(file).isFile()) {
+            res.writeHead(404).end()
+            return
+        }
+        const bytes = statSync(file).size
+        const probe = bytes > 0 && req.headers.range === 'bytes=0-0'
+        const length = probe ? 1 : bytes
+        console.log(req.method, path, length)
+        res.writeHead(probe ? 206 : 200, {
+            'Content-Type': mime[extname(file)] ?? 'application/octet-stream',
+            'Content-Security-Policy': `default-src 'self'; connect-src 'self' blob: data:; worker-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval' blob:; img-src 'self' blob: data:`,
+            'Cache-Control': 'no-store',
+            'Content-Length': length,
+            ...(probe && { 'Content-Range': `bytes 0-0/${bytes}` }),
+        })
+        if (req.method === 'HEAD' || !length) {
+            res.end()
+            return
+        }
+        const stream = createReadStream(file, { end: length - 1 })
+        res.on('close', () => stream.destroy())
+        stream.on('error', () => res.destroy()).pipe(res)
+    })
+    server.listen(0, '127.0.0.1', () => console.log(`http://127.0.0.1:${server.address().port}/`))
+}

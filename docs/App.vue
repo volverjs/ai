@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useHead } from '@unhead/vue'
+import DefaultLayout from './layouts/default.vue'
 
 useHead({
     titleTemplate: title =>
@@ -8,5 +9,5 @@ useHead({
 </script>
 
 <template>
-    <RouterView />
+    <DefaultLayout />
 </template>

@@ -1,128 +1,73 @@
-import { type Ref, ref, unref, watch, computed, onBeforeUnmount } from 'vue'
-import { Translator } from '~/Translator'
-import { type WorkerProgressEvent, WorkerStatus } from '~/types'
+import type { Ref } from 'vue'
+import type { TranslationOptions } from '../types'
+import { computed, onScopeDispose, unref, watch } from 'vue'
+import { runtimeOptions } from '../models'
+import { Translator } from '../Translator'
+import { useLatest } from './useLatest'
+import { createWorkerPool, useWorkerState } from './useWorker'
 
-let globalTranslator: Translator
+const acquire = createWorkerPool<Translator>()
 
-const useTranslator = (config?: { model?: string, global?: boolean }) => {
-    if (!globalTranslator && config?.global) {
-        globalTranslator = new Translator({ model: config.model })
-    }
-
-    // translator
-    const translator = config?.global ? globalTranslator : new Translator({ model: config?.model })
-
-    // progress
-    const progress = ref<Record<string, number>>({})
-    const onProgress = (data: WorkerProgressEvent) => {
-        if (data.progress === 100) {
-            delete progress.value[data.file]
-            return
-        }
-        progress.value[data.file] = data.progress
-    }
-
-    // ready
-    const isReady = ref(translator.ready)
-    translator.on(WorkerStatus.Ready, {
-        handler: () => {
-            isReady.value = true
-        },
-    })
-
-    const init = () => {
-        if (isReady.value) {
-            return { progress, promise: Promise.resolve() }
-        }
-        const promise = translator
-            .init({ onProgress })
-        return { isReady, progress, promise }
+export const useTranslator = (config: TranslationOptions & { global?: boolean, autoInit?: boolean } = {}) => {
+    const { global, autoInit, ...options } = config
+    const key = JSON.stringify([
+        options.provider ?? 'transformers',
+        options.model,
+        options.from,
+        options.to,
+        options.provider === 'auto' && options.allowFallback === true,
+        runtimeOptions(options),
+    ])
+    const translator = acquire(() => new Translator(options), global, key)
+    const { init: initialize, ...workerState } = useWorkerState(translator)
+    const provider = computed(() => workerState.isReady.value ? translator.provider : undefined)
+    const state = { ...workerState, provider }
+    const init = () => initialize(signal => translator.init({ signal }))
+    if (autoInit) {
+        init()
     }
 
     const translate = (text: Ref<string> | string | undefined, {
-        from,
-        to,
+        from = options.from,
+        to = options.to,
         immediate = true,
         debounce = 500,
-    }: { from: Ref<string> | string, to: Ref<string> | string, immediate?: boolean, debounce?: number }) => {
-        const result = ref('')
-        const isLoading = ref(false)
-        const error = ref<Error>()
-        const isError = computed(() => !!error.value)
-        const promise = ref<Promise<string | void>>()
-
-        const normalizedText = computed(() => unref(text))
-        const normalizedFrom = computed(() => unref(from))
-        const normalizedTo = computed(() => unref(to))
-
-        let controller: AbortController | undefined
-        const execute = (text?: string) => {
-            const source = text ?? normalizedText.value
-            error.value = undefined
+    }: { from?: Ref<string> | string, to?: Ref<string> | string, immediate?: boolean, debounce?: number } = {}) => {
+        const { run, reset, cancel: abort, ...operation } = useLatest('')
+        let timeout: ReturnType<typeof setTimeout> | undefined
+        const cancel = () => {
+            clearTimeout(timeout)
+            abort()
+        }
+        const execute = (source = unref(text)) => {
+            clearTimeout(timeout)
             if (!source) {
-                promise.value = Promise.resolve('')
-                result.value = ''
-                return promise.value
+                return reset()
             }
-            if (controller) {
-                controller.abort()
-            }
-            controller = new AbortController()
-            isLoading.value = true
-            promise.value = translator
-                .translate(source, {
-                    from: normalizedFrom.value,
-                    to: normalizedTo.value,
-                    onUpdate: (data) => {
-                        result.value = data.output
-                    },
-                    onProgress,
-                    signal: controller.signal,
+            return run(async (signal, update) => {
+                const result = await translator.translate(source, {
+                    from: unref(from),
+                    to: unref(to),
+                    signal,
+                    onUpdate: event => update(event.output),
                 })
-                .then((data) => {
-                    result.value = data.output
-                    return data.output
-                })
-                .catch((e) => {
-                    error.value = e
-                })
-                .finally(() => {
-                    isLoading.value = false
-                    controller = undefined
-                })
-            return promise.value
+                return result.output
+            })
         }
-
-        let timeout: NodeJS.Timeout
-        watch([normalizedText, normalizedFrom, normalizedTo], () => {
-            if (timeout) {
-                clearTimeout(timeout)
+        watch([() => unref(text), () => unref(from), () => unref(to)], () => {
+            clearTimeout(timeout)
+            // A synchronous watcher triggered by reset may cancel or replace this timer.
+            if (unref(text)) {
+                timeout = setTimeout(execute, debounce)
             }
-            timeout = setTimeout(() => {
-                execute()
-            }, debounce)
-        })
-        onBeforeUnmount(() => {
-            if (controller) {
-                controller.abort()
-            }
-            if (timeout) {
-                clearTimeout(timeout)
-            }
-        })
+            void reset()
+        }, { flush: 'sync' })
+        onScopeDispose(() => clearTimeout(timeout))
         if (immediate) {
-            execute()
+            void execute()
         }
-        return { result, isLoading, error, isError, isReady, promise, progress, execute }
+        return { ...state, ...operation, execute, cancel }
     }
 
-    onBeforeUnmount(() => {
-        if (!config?.global) {
-            translator.teminate()
-        }
-    })
-
-    return { init, translate, isReady, translator, progress }
+    return { init, translate, translator, ...state }
 }
-
-export { useTranslator }

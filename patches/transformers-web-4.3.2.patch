@@ -1,0 +1,21 @@
+diff --git a/dist/transformers.web.js b/dist/transformers.web.js
+--- a/dist/transformers.web.js
++++ b/dist/transformers.web.js
+@@ -8708,7 +8708,7 @@ async function createInferenceSession(buffer_or_path, session_options, session_config) {
+     logSeverityLevel,
+     ...session_options
+   });
+-  const session = await (apis.IS_WEB_ENV ? webInitChain = webInitChain.then(load) : load());
++  const session = await (apis.IS_WEB_ENV ? webInitChain = webInitChain.then(load, load) : load());
+   session.config = session_config;
+   return session;
+ }
+@@ -8715,7 +8715,7 @@ async function createInferenceSession(buffer_or_path, session_options, session_config) {
+ var webInferenceChain = Promise.resolve();
+ async function runInferenceSession(session, ortFeed) {
+   const run = () => session.run(ortFeed);
+-  return apis.IS_WEB_ENV ? webInferenceChain = webInferenceChain.then(run) : run();
++  return apis.IS_WEB_ENV ? webInferenceChain = webInferenceChain.then(run, run) : run();
+ }
+ function isONNXTensor(x) {
+   return x instanceof ONNX.Tensor;

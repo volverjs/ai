@@ -1,82 +1,96 @@
 <script setup lang="ts">
-import yamlExample from '@/assets/yaml/example.yaml?raw'
-import PjProgress from '@/components/PjProgress.vue'
-import { VvCard, VvButton, VvButtonGroup } from '@volverjs/ui-vue/components'
+import { VvButton, VvButtonGroup, VvCard } from '@volverjs/ui-vue/components'
 import { highlight, languages } from 'prismjs'
-import { ref, watch, computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { PrismEditor } from 'vue-prism-editor'
 import { parse, stringify } from 'yaml'
+import yamlExample from '@/assets/yaml/example.yaml?raw'
+import PjProgress from '@/components/PjProgress.vue'
+import { useExampleClipboard } from '@/composables/useExampleClipboard'
 import { useTranslator } from '~/vue'
 import 'prismjs/components/prism-yaml'
 import 'vue-prism-editor/dist/prismeditor.min.css'
 
-const yamlSource = ref(yamlExample)
-const parsedData = ref<Map<string, string>>(new Map())
-watch(yamlSource, (newValue) => {
-    try {
-        parsedData.value = new Map(Object.entries(parse(newValue)))
-    }
-    catch (error) {
-        console.error(error)
-    }
-}, {
-    immediate: true,
+const { translator, progress } = useTranslator({
+    model: 'Xenova/opus-mt-en-it',
 })
+
+const yamlSource = ref(yamlExample)
+const errorMessage = ref('')
+const translated = new Map<string, { source: string, value: string }>()
 const resultData = ref<Map<string, string>>(new Map())
 const yamlResult = computed(() => {
     if (!resultData.value.size) {
         return ''
     }
     try {
-        return stringify(resultData.value).trim()
+        return stringify(resultData.value)
     }
     catch (error) {
         console.error(error)
         return ''
     }
 })
-let timeout: NodeJS.Timeout
-const { translator, progress } = useTranslator({
-    model: 'Xenova/opus-mt-en-it',
-})
-const isLoading = ref(false)
-watch(parsedData, async (newValue, oldValue) => {
-    if (timeout) {
-        clearTimeout(timeout)
+const parseMessages = (source: string): Map<string, string> => {
+    const data = parse(source, { mapAsMap: true })
+    if (!(data instanceof Map) || [...data].some(([key, value]) => typeof key !== 'string' || typeof value !== 'string')) {
+        throw new TypeError('This example requires a flat YAML mapping of strings.')
     }
-    timeout = setTimeout(async () => {
-        isLoading.value = true
-        const toReturn = new Map<string, string>()
-        for (const [key, value] of newValue) {
-            if (oldValue?.get(key) === value && resultData.value.has(key)) {
-                toReturn.set(key, resultData.value.get(key) as string)
-                continue
+    return data
+}
+
+const isLoading = ref(false)
+watch(yamlSource, (source, _, onCleanup) => {
+    errorMessage.value = ''
+    resultData.value = new Map()
+    isLoading.value = !!source.trim()
+    if (!isLoading.value) {
+        translated.clear()
+        return
+    }
+    const controller = new AbortController()
+    const { signal } = controller
+    const timeout = setTimeout(async () => {
+        try {
+            const data = parseMessages(source)
+            for (const key of translated.keys()) {
+                if (!data.has(key)) {
+                    translated.delete(key)
+                }
             }
-            const result = await translator.translate(value, {
-                from: 'en',
-                to: 'it',
-            })
-            toReturn.set(key, result.output)
-            resultData.value.set(key, result.output)
+            for (const [key, value] of data) {
+                const cached = translated.get(key)
+                const output = cached && cached.source === value
+                    ? cached.value
+                    : (await translator.translate(value, { from: 'en', to: 'it', signal })).output
+                if (signal.aborted) {
+                    return
+                }
+                translated.set(key, { source: value, value: output })
+                resultData.value.set(key, output)
+            }
         }
-        resultData.value = toReturn
-        isLoading.value = false
+        catch (error) {
+            if (!signal.aborted) {
+                errorMessage.value = error instanceof Error ? error.message : 'Translation failed'
+            }
+        }
+        finally {
+            if (!signal.aborted) {
+                isLoading.value = false
+            }
+        }
     }, 500)
-}, {
-    immediate: true,
-})
+    onCleanup(() => {
+        clearTimeout(timeout)
+        controller.abort()
+    })
+}, { immediate: true })
 const highlighter = (code: string) => highlight(code, languages.yaml, 'yaml')
 
-const onClickPaste = () => {
-    navigator.clipboard.readText().then((clipText) => {
-        yamlSource.value = clipText
-    })
-}
+const { clipboardError, onClickPaste, onClickCopy } = useExampleClipboard(yamlSource, yamlResult)
 const onClickClear = () => {
     yamlSource.value = ''
-}
-const onClickCopy = () => {
-    navigator.clipboard.writeText(yamlResult.value)
 }
 </script>
 
@@ -102,11 +116,17 @@ const onClickCopy = () => {
                     YAML Result (Italian)
                 </template>
                 <template #content>
-                    <PrismEditor :model-value="yamlResult" :highlight="highlighter" />
+                    <PrismEditor :model-value="yamlResult" :highlight="highlighter" readonly />
                 </template>
             </VvCard>
-            <VvButton modifiers="action" icon="akar-icons:copy" label="Copy" :disabled="isLoading" @click="onClickCopy" />
+            <VvButton modifiers="action" icon="akar-icons:copy" label="Copy" :disabled="isLoading || !!errorMessage || !yamlResult" @click="onClickCopy" />
         </div>
     </div>
+    <p v-if="clipboardError" role="alert">
+        {{ clipboardError }}
+    </p>
+    <p v-if="errorMessage" role="alert">
+        {{ errorMessage }}
+    </p>
     <PjProgress :progress />
 </template>

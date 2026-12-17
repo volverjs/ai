@@ -1,19 +1,19 @@
 <script setup lang="ts">
-import PjProgress from '@/components/PjProgress.vue'
-import { useDropdownVirtualElement } from '@/composables/useDropdownVirtualElement'
 import { VvDropdown, VvDropdownItem, VvIcon } from '@volverjs/ui-vue/components'
 import { ref } from 'vue'
+import PjProgress from '@/components/PjProgress.vue'
+import { useDropdownVirtualElement } from '@/composables/useDropdownVirtualElement'
 import { useTranslator } from '~/vue'
 
-const { translate, init, isReady, progress } = useTranslator({
+const { translate, isReady, progress } = useTranslator({
+    model: 'Xenova/nllb-200-distilled-600M',
     global: true,
 })
-const { result, isLoading, execute } = translate(undefined, {
+const { result, isLoading, execute, error } = translate(undefined, {
     from: 'eng_Latn',
     to: 'ita_Latn',
     immediate: false,
 })
-init()
 
 // context menu
 const dropdownEl = ref()
@@ -22,7 +22,7 @@ const { x, y } = useDropdownVirtualElement(dropdownEl)
 const onContextmenu = (event: MouseEvent) => {
     const selection = window.getSelection()?.toString()
     if (selection) {
-        execute(selection)
+        void execute(selection)
         x.value = event.pageX
         y.value = event.pageY
         event.preventDefault()
@@ -46,7 +46,10 @@ const onContextmenu = (event: MouseEvent) => {
         </div>
         <template #items>
             <VvDropdownItem class="w-300 p-md">
-                <PjProgress v-if="!isReady" :progress />
+                <p v-if="error" role="alert">
+                    {{ error.message }}
+                </p>
+                <PjProgress v-else-if="!isReady" :progress />
                 <small v-if="isLoading && !result" class="text-smaller text-word-3">Loading translation...</small>
                 <div v-else>
                     <small class="text-smaller text-word-3 mb-xs flex items-center gap-4">English <VvIcon name="akar-icons:arrow-right" /> Italian</small>
