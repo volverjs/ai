@@ -11,7 +11,8 @@ export class TransformersTranslationProvider {
 
     init() {
         const { model } = this.options
-        if (!model || modelInfo(model)?.task === 'background-removal') {
+        const info = model && modelInfo(model)
+        if (!model || (info && info.task !== 'translation')) {
             throw new TypeError('Select a translation model explicitly before loading Transformers.js')
         }
         // Explicit model sessions validate the effective pair per translation.

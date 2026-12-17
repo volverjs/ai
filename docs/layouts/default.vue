@@ -39,6 +39,11 @@ const mainMenu = [{
         to: '/remove-background',
         isNew: false,
         isDraft: false,
+    }, {
+        name: 'Semantic search',
+        to: '/semantic-search',
+        isNew: true,
+        isDraft: false,
     }],
 }, {
     name: 'Examples',
@@ -51,6 +56,11 @@ const mainMenu = [{
         name: 'Remove Background',
         to: '/examples/remove-background',
         isNew: false,
+        isDraft: false,
+    }, {
+        name: 'Semantic search',
+        to: '/examples/semantic-search',
+        isNew: true,
         isDraft: false,
     }],
 }]

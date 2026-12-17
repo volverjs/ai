@@ -15,7 +15,7 @@ export const getTranslationCapabilities = async (options: TranslationOptions & T
         return unsupported
     }
     const { model, device } = await getInferenceCapabilities(options.model, options.device)
-    if (!device || model?.task === 'background-removal') {
+    if (!device || (model && model.task !== 'translation')) {
         return unsupported
     }
     try {

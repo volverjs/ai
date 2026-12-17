@@ -45,6 +45,13 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | never
     >,
+    '/examples/semantic-search': RouteRecordInfo<
+      '/examples/semantic-search',
+      '/examples/semantic-search',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
     '/examples/translator': RouteRecordInfo<
       '/examples/translator',
       '/examples/translator',
@@ -76,6 +83,14 @@ declare module 'vue-router/auto-routes' {
     'docs/pages/examples/remove-background.vue': {
       routes:
         | '/examples/remove-background'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'docs/pages/examples/semantic-search.vue': {
+      routes:
+        | '/examples/semantic-search'
       views:
         | never
       pathParamNames:

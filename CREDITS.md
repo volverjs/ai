@@ -214,3 +214,7 @@ https://github.com/xenova/transformers.js
    limitations under the License.
 
 -------------------------------------------------------------------------------
+
+## Papa Parse
+
+The documentation playground uses [Papa Parse](https://github.com/mholt/PapaParse) to read CSV files locally. The [MIT license](public/licenses/papaparse.txt) is included in the published site.

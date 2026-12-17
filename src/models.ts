@@ -23,6 +23,28 @@ export const models = {
         dtype: 'q8',
         devices: ['wasm'],
     },
+    'Xenova/paraphrase-multilingual-MiniLM-L12-v2': {
+        task: 'embedding',
+        revision: '2c4055b12046f11709e9df2c122e59ffbdc2f900',
+        license: 'Apache-2.0 (upstream)',
+        weightsBytes: 118308126,
+        dtype: 'q8',
+        devices: ['wasm'],
+        dimensions: 384,
+        pooling: 'mean',
+        normalize: true,
+    },
+    'Xenova/all-MiniLM-L6-v2': {
+        task: 'embedding',
+        revision: '751bff37182d3f1213fa05d7196b954e230abad9',
+        license: 'Apache-2.0',
+        weightsBytes: 22972370,
+        dtype: 'q8',
+        devices: ['wasm'],
+        dimensions: 384,
+        pooling: 'mean',
+        normalize: true,
+    },
     'Xenova/modnet': {
         task: 'background-removal',
         revision: 'fa2fa546052fba4c08921230a26cc69a333fca12',
@@ -50,7 +72,10 @@ export const models = {
 } as const
 
 export type ModelId = keyof typeof models
-export type ImageModel = { [K in ModelId]: (typeof models)[K]['task'] extends 'background-removal' ? K : never }[ModelId]
+type ModelsFor<Task extends (typeof models)[ModelId]['task']> = { [K in ModelId]: (typeof models)[K]['task'] extends Task ? K : never }[ModelId]
+export type ImageModel = ModelsFor<'background-removal'>
+export type EmbeddingModel = ModelsFor<'embedding'>
+export type EmbeddingOptions = RuntimeOptions & { model: EmbeddingModel }
 export type Device = 'wasm' | 'webgpu'
 export type RuntimeOptions = {
     device?: Device | 'auto'

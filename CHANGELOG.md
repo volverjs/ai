@@ -57,3 +57,16 @@ All notable changes to this project will be documented in this file.
 - MODNet no longer leaves holes in the foreground on affected WebGPU devices.
 - Background removal preserves transparency in the original image.
 - Code examples now align the first line with the rest of the block.
+
+## 0.2.0 - 2026-12-17
+
+### Added
+
+- Find records by meaning, exact terms or a weighted combination of both. Compare all three rankings with a single query embedding.
+- Generate embeddings locally with English or multilingual MiniLM in a WebAssembly worker. TypeScript and Vue applications can track progress and cancel work.
+- Update a collection without recomputing unchanged vectors. Supply a complete list or just the records to add, replace and remove.
+- Precompile and export a portable index to avoid indexing the same catalog on every device. Optionally save vectors in IndexedDB and delete them explicitly.
+- Search a Vue combobox by keyword before enabling the model. Selected labels stay visible across searches, and keyword search remains available if inference fails.
+- Get consistent results when a mobile keyboard capitalizes ordinary words. Choose whether to preserve the original spelling or lowercase the entire query.
+- Try the three search modes on local JSON or CSV data in the playground. Import, update and export indexes without uploading records.
+- Use the `volverjs-ai` agent skill for library examples, model selection and guidance on keeping data local.

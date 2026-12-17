@@ -22,7 +22,7 @@ maintained with ❤️ by
 </div>
 
 ## Get Started
-Volver AI translates text using the [browser Translator API](https://developer.mozilla.org/en-US/docs/Web/API/Translator) or [Transformers.js](https://huggingface.co/docs/transformers.js). Background removal uses a separate Transformers.js worker. The TypeScript API works without Vue. Vue 3 composables are available from `@volverjs/ai/vue`.
+Volver AI searches local collections, generates embeddings, translates text and removes image backgrounds in the browser. Translation can use the [browser Translator API](https://developer.mozilla.org/en-US/docs/Web/API/Translator). Model inference runs in dedicated [Transformers.js](https://huggingface.co/docs/transformers.js) workers. The TypeScript API works without Vue. Vue 3 composables are available from `@volverjs/ai/vue`.
 
 > [!IMPORTANT]
 > The MIT license covers the library code, not the models. [NLLB](https://huggingface.co/Xenova/nllb-200-distilled-600M) is CC BY-NC 4.0. Commercial use of [RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) requires a separate BRIA agreement. Neither is loaded by default. See [migration and model catalog](#migration-and-model-catalog).
@@ -34,6 +34,7 @@ Volver AI translates text using the [browser Translator API](https://developer.m
 - [Download progress](#download-progress)
 - [Cancellation and cleanup](#cancellation-and-cleanup)
 - [Roadmap](#roadmap)
+- [Semantic search](#semantic-search)
 - [Translator](#translator)
   - [Choose a model](#choose-a-model)
   - [Translate text](#translate-text)
@@ -119,6 +120,42 @@ catch (error) {
 - A failed model load rejects all its waiters. Call `init()` again to retry. An individual inference error only rejects that request.
 - Call `terminate()` to release a worker you own. Termination and worker crashes reject pending calls and close the instance. Use a new instance after that.
 - Vue handles inference rejections in the composable. `execute()` resolves to `undefined` on failure or cancellation. Check `error` for an inference failure and `initError` for a model load failure. `cancel()` does not set `isError`. The promise from an explicit `init()` still rejects.
+
+## Semantic search
+
+Use a multilingual embedding model to search short records locally. The first inference downloads about 135 MB of weights and tokenizer files plus the runtime unless cached. Ask the user before loading the model. A precompiled index supports keyword search without downloading it.
+
+```typescript
+import { Embedding, SemanticSearch } from '@volverjs/ai'
+
+const encoder = new Embedding({ model: 'Xenova/paraphrase-multilingual-MiniLM-L12-v2' })
+const index = new SemanticSearch<{ id: number, title: string }>(encoder)
+try {
+    await index.index([
+        { id: 1, title: 'Rimborso di un ordine' },
+        { id: 2, title: 'Cambiare la password' }
+    ], { id: 'id', fields: ['title'] })
+    const hits = await index.search('How do I get my money back?', {
+        mode: 'hybrid',
+        semanticWeight: 0.65,
+        topK: 1
+    })
+    console.log(hits[0]?.item.title)
+    const { semantic, keyword, hybrid } = await index.compare('rimborso')
+}
+finally {
+    index.clear()
+    encoder.terminate()
+}
+```
+
+`search` defaults to semantic matching. Choose `mode: 'keyword'` for exact terms and identifiers or `mode: 'hybrid'` to blend cosine similarity and weighted term coverage before ranking. `semanticWeight` ranges from 0 to 1 (default 0.65). `compare` returns all three rankings with one query embedding. Only selected fields participate, so include the ID column explicitly to search it.
+
+By default `queryNormalization: 'auto'` handles keyboard capitalization and extra whitespace while preserving codes such as `AX-204` and names with internal capitals such as `iPhone`. Choose `'preserve'` for case-sensitive input or `'lowercase'` to fold every word. `search`, `compare` and `useSemanticCombobox` accept the same policy. Changing it does not require reindexing.
+
+Call `index` again with the complete collection, or pass only changed records to `await index.update({ upsert: changed, remove: deletedIds })`. Both reuse unchanged vectors. `index.indexStats` reports how many records were encoded or reused. `await index.exportIndex()` produces a portable binary file. Use `await index.importIndex(bytes, records, { id: 'id', fields: ['title'] })` to load it without document inference. The file contains fingerprints and vectors, not the original records. Treat it as sensitive.
+
+A failed or cancelled rebuild keeps the previous index intact. The default index is memory-only. Pass `{ cacheKey: 'help-articles' }` as the second constructor argument to opt into IndexedDB and call `await index.clearCache()` to delete the snapshot. Vue applications can use `useEmbedding` and `useSemanticSearch` from `@volverjs/ai/vue`. See [the API guide](docs/contents/semantic-search.md) for cancellation, scoring and ownership. Run `pnpm dev:docs` and open **Examples > Semantic search** to compare the rankings on a local JSON or CSV file.
 
 ## Translator
 
@@ -493,6 +530,8 @@ Changing from 0.0.x:
 | [Xenova/opus-mt-en-it](https://huggingface.co/Xenova/opus-mt-en-it) | English to Italian | 128.6 MB | WASM, q8 | [Apache 2.0 upstream](https://huggingface.co/Helsinki-NLP/opus-mt-en-it) |
 | [Xenova/opus-mt-it-en](https://huggingface.co/Xenova/opus-mt-it-en) | Italian to English | 128.9 MB | WASM, q8 | [Apache 2.0 upstream](https://huggingface.co/Helsinki-NLP/opus-mt-it-en) |
 | [Xenova/nllb-200-distilled-600M](https://huggingface.co/Xenova/nllb-200-distilled-600M) | Multilingual research | 894.6 MB | WASM, q8 | CC BY-NC 4.0 |
+| [Xenova/paraphrase-multilingual-MiniLM-L12-v2](https://huggingface.co/Xenova/paraphrase-multilingual-MiniLM-L12-v2) | Multilingual search | 118.3 MB | WASM, q8 | [Apache 2.0 upstream](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2) |
+| [Xenova/all-MiniLM-L6-v2](https://huggingface.co/Xenova/all-MiniLM-L6-v2) | English search | 23.0 MB | WASM, q8 | Apache 2.0 |
 | [Xenova/modnet](https://huggingface.co/Xenova/modnet) | Human portraits | 25.9 MB | WebGPU or WASM, fp32 | Apache 2.0 |
 | [BritishWerewolf/U-2-Netp](https://huggingface.co/BritishWerewolf/U-2-Netp) | Single foreground subjects | 4.6 MB | WASM, fp32 | Apache 2.0 |
 | [briaai/RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) | General subjects | 176.2 MB | WebGPU or WASM, fp32 | BRIA commercial agreement required for commercial use |
@@ -519,7 +558,7 @@ const remover = new RemoveBackground({
 
 Both classes and composables accept the two optional asset roots above. Set **both** to avoid external model and ONNX Runtime requests. Use trusted HTTP(S) directories without credentials, queries or fragments. The runtime directory serves executable JavaScript. Never take it from user input. Configure CORS when serving assets across origins. Relative image URLs resolve against the page base URL. Remote input image URLs still cause a fetch. For completely local inputs, pass a `File` to the Vue composable or a blob URL to the core.
 
-- Mirror the Hugging Face repository layout under `modelBaseUrl/<model-id>/resolve/<revision>/`. For example, `models/Xenova/modnet/resolve/fa2fa546052fba4c08921230a26cc69a333fca12/`. Keep `config.json` and the model-specific JSON files. For MODNet and U²-Netp include `preprocessor_config.json` and `onnx/model.onnx`. For OPUS include `tokenizer.json`, `tokenizer_config.json`, `generation_config.json`, `onnx/encoder_model_quantized.onnx` and `onnx/decoder_model_merged_quantized.onnx`.
+- Mirror the Hugging Face repository layout under `modelBaseUrl/<model-id>/resolve/<revision>/`. For example, `models/Xenova/modnet/resolve/fa2fa546052fba4c08921230a26cc69a333fca12/`. Keep `config.json` and the model-specific JSON files. For MODNet and U²-Netp include `preprocessor_config.json` and `onnx/model.onnx`. For MiniLM include `tokenizer.json`, `tokenizer_config.json`, `special_tokens_map.json` and `onnx/model_quantized.onnx`. For OPUS include `tokenizer.json`, `tokenizer_config.json`, `generation_config.json`, `onnx/encoder_model_quantized.onnx` and `onnx/decoder_model_merged_quantized.onnx`.
 - Under `wasmBaseUrl`, serve `ort-wasm-simd-threaded.asyncify.mjs` and `ort-wasm-simd-threaded.asyncify.wasm` from the exact `onnxruntime-web` version in the lockfile. Include the same pair without `.asyncify` for older Safari. Serve `.wasm` as `application/wasm`, `.mjs` as JavaScript and support byte ranges on weights.
 - Browser caches can be evicted. The library does not install a service worker or cache the application shell. See [release checks](test/RELEASE.md) for the actual offline scope and tested environments.
 
@@ -541,9 +580,14 @@ See [GitHub Releases](https://github.com/volverjs/ai/releases) for published ver
 
 ### 0.2.0: Semantic search
 
-- [ ] Build `useEmbedding` and `useSemanticSearch` on a framework-independent in-memory index. Support stable item IDs, selected fields, top-k results and cancellable indexing.
-- [ ] Ship a playground for local JSON and CSV files. Compare keyword and semantic results on labeled Italian and English queries. Measure relevance at k, indexing time, query latency and peak memory on desktop and mobile before adding classification.
-- [ ] Add optional index persistence only after the in-memory path works. Invalidate vectors when the model, revision, pooling, normalization, field selection or input changes, even when vector dimensions match. Provide a clear-index action.
+- [x] Build `useEmbedding` and `useSemanticSearch` on a framework-independent in-memory index. Support stable item IDs, selected fields, top-k results and cancellable indexing.
+- [x] Add hybrid search with configurable weights, whole identifiers and an in-memory term index. Compare all three rankings with one query embedding.
+- [x] Build a playground for local JSON and CSV files and run reproducible benchmarks on 100, 1,000 and 10,000 records.
+- [x] Add opt-in IndexedDB persistence with per-row fingerprints and explicit deletion.
+- [x] Reuse unchanged vectors across updates and precompile portable binary indexes with the [offline build script](scripts/precompile-search.mjs).
+- [x] Add `useSemanticCombobox` with keyword search before opt-in and selected labels outside the current result page.
+- [x] Verify precompiled import, incremental updates, IndexedDB restore and sampled renderer memory in [desktop Chromium](test/SEMANTIC_SEARCH.md).
+- [x] Measure search latency and sampled renderer memory on a [physical Galaxy S10](test/SEMANTIC_SEARCH.md#mobile-checks-2026-12-17) and check compatibility on simulated iOS 18.3.
 
 ### 0.3.0: Language and voice
 
@@ -554,6 +598,10 @@ See [GitHub Releases](https://github.com/volverjs/ai/releases) for published ver
 
 - [ ] Evaluate commercially usable background removal models against difficult edges and transparent outputs. Keep explicit canvas ownership and bound memory across batches.
 - [ ] Promote captioning and OCR from experiments only after checking model terms, memory, accuracy and review workflows. Keep each download optional and independent of background removal.
+
+## Claude Code skill
+
+The [volverjs-ai skill](skills/volverjs-ai/README.md) covers providers, worker lifecycles, local search, portable indexes and Vue integrations. Install it with `npx skills add volverjs/ai --skill volverjs-ai`. It does not install any models or libraries.
 
 ## Documentation
 To learn more about `@volverjs/ai`, check [its documentation](https://volverjs.github.io/ai).
