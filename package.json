@@ -2,9 +2,9 @@
     "name": "@volverjs/ai",
     "type": "module",
     "version": "0.0.0",
-    "packageManager": "pnpm@9.11.0",
-    "description": "Hugging Face Transformers.js wrapper for on-device AI with web-workers",
-    "author": "8 Wave S.r.l.",
+    "packageManager": "pnpm@10.34.10",
+    "description": "On-device translation and background removal for TypeScript and Vue applications",
+    "author": "8 wave S.r.l.",
     "license": "MIT",
     "homepage": "https://github.com/volverjs/ai",
     "repository": {
@@ -51,57 +51,67 @@
         "src"
     ],
     "engines": {
-        "node": ">= 16.x"
+        "node": "^22.13.0 || >=24.0.0"
     },
     "scripts": {
         "lint": "eslint",
         "lint:fix": "eslint --fix",
-        "type-check": "tsc --noEmit",
+        "type-check": "tsc --noEmit && vue-tsc --noEmit",
         "dev": "vite build --watch",
         "dev:docs": "vite --config vite.config.docs.ts",
-        "build": "vite build && vue-tsc --declaration --emitDeclarationOnly -p tsconfig.vue-tsc.json && copy src/**/*.d.ts dist",
+        "build": "vite build && tsc -p tsconfig.vue-tsc.json",
         "build:docs": "vite build --config vite.config.docs.ts",
         "preview:docs": "vite preview --config vite.config.docs.ts",
-        "test": "pnpm run test-vitest",
+        "test": "pnpm run test-vitest && node test/onnx.mjs",
+        "test:package": "node test/package.mjs",
+        "test:browser": "node test/package.mjs --browser",
         "test-vitest": "vitest run",
         "test-vitest-watch": "vitest",
         "credits": "npx @opengovsg/credits-generator"
     },
-    "optionalDependencies": {
-        "vue": "^3.5.10"
+    "peerDependencies": {
+        "vue": "^3.5.0"
+    },
+    "peerDependenciesMeta": {
+        "vue": { "optional": true }
     },
     "devDependencies": {
-        "@antfu/eslint-config": "^3.9.1",
-        "@nabla/vite-plugin-eslint": "^2.0.4",
-        "@types/node": "^22.9.0",
-        "@types/prismjs": "^1.26.5",
-        "@unhead/vue": "^1.11.11",
-        "@vitejs/plugin-vue": "^5.2.0",
-        "@vitest/web-worker": "^2.1.5",
-        "@volverjs/style": "0.1.12-beta.20",
-        "@volverjs/ui-vue": "0.0.10-beta.47",
-        "@vue/test-utils": "^2.4.6",
-        "@vueuse/core": "^11.2.0",
-        "@xenova/transformers": "^2.17.2",
-        "copy": "^0.3.2",
-        "eslint": "^9.39.2",
-        "globals": "^15.12.0",
+        "@antfu/eslint-config": "^10.0.0",
+        "@huggingface/transformers": "4.3.2",
+        "@nabla/vite-plugin-eslint": "^3.0.1",
+        "@types/markdown-it": "^14.2.0",
+        "@types/node": "^24.19.5",
+        "@types/prismjs": "^1.26.6",
+        "@unhead/vue": "^3.5.5",
+        "@vitejs/plugin-vue": "^6.1.1",
+        "@vitest/web-worker": "5.1.2",
+        "@volverjs/style": "0.1.41",
+        "@volverjs/ui-vue": "0.0.34",
+        "@vueuse/core": "^15.1.0",
+        "eslint": "^10.17.0",
         "happy-dom": "^21.0.4",
-        "markdown-it": "^14.3.3",
-        "markdown-it-anchor": "^9.2.0",
-        "markdown-it-prism": "^2.3.0",
+        "markdown-it": "^14.3.4",
+        "markdown-it-anchor": "^10.1.0",
+        "markdown-it-prism": "^4.0.0",
         "prismjs": "^1.30.0",
-        "sass-embedded": "^1.81.0",
-        "typescript": "^5.6.3",
-        "unplugin-vue-router": "^0.10.8",
-        "vite": "^5.4.20",
+        "sass-embedded": "^1.109.0",
+        "stylelint": "^18.2.0",
+        "stylelint-config-recommended-vue": "^2.0.0",
+        "stylelint-config-standard-scss": "^18.0.0",
+        "typescript": "~6.0.3",
+        "vite": "^8.4.4",
         "vite-plugin-markdown": "^2.2.0",
-        "vite-plugin-stylelint": "^5.3.1",
-        "vite-plugin-vue-layouts": "^0.11.0",
-        "vitest": "^2.1.9",
+        "vite-plugin-stylelint": "^7.0.0",
+        "vitest": "5.1.2",
+        "vue": "^3.5.47",
         "vue-prism-editor": "2.0.0-alpha.2",
-        "vue-router": "^4.4.5",
-        "vue-tsc": "^2.1.10",
-        "yaml": "^2.8.3"
+        "vue-router": "^5.7.2",
+        "vue-tsc": "^3.4.2",
+        "yaml": "^2.9.1"
+    },
+    "pnpm": {
+        "patchedDependencies": {
+            "@huggingface/transformers@4.3.2": "patches/transformers-web-4.3.2.patch"
+        }
     }
 }

@@ -1,101 +1,66 @@
-import {
-    env,
-    pipeline,
-    type PretrainedOptions,
-    type Tensor,
-    type TextGenerationConfig,
-    type TranslationPipeline,
-} from '@xenova/transformers'
-import {
-    type WorkerProgressEvent,
-    type WorkerReadyEvent,
-    type WorkerInitiateEvent,
-    type WorkerDoneEvent,
-    type TranslatorInputEvent,
-    TranslatorAction,
-    WorkerStatus,
-} from '../types'
-
-env.allowLocalModels = false
+import type { TranslationPipeline } from '@huggingface/transformers'
+import type { TranslatorInputEvent, TranslatorTranslateEvent } from '../types'
+import { InterruptableStoppingCriteria, pipeline, StoppingCriteriaList, TextStreamer } from '@huggingface/transformers'
+import { TranslatorAction, WorkerStatus } from '../types'
+import { loadOptions, reportProgress } from './runtime'
 
 let translator: TranslationPipeline
+const active = new Map<string, InterruptableStoppingCriteria>()
 
-const init = async (
-    model: string = 'Xenova/nllb-200-distilled-600M',
-    options?: PretrainedOptions & {
-        progress_callback: (
-            data:
-                | WorkerReadyEvent
-                | WorkerProgressEvent
-                | WorkerInitiateEvent
-                | WorkerDoneEvent
-        ) => void
-    },
-) => {
-    translator = (await pipeline(
-        'translation',
-        model,
-        options,
-    )) as TranslationPipeline
-}
-
-const translate = async (
-    text: string,
-    config: TextGenerationConfig & {
-        tgt_lang?: string
-        src_lang?: string
-        callback_function?: (
-            data: { output_token_ids: number[] | Tensor }[]
-        ) => void
-    },
-) => {
-    if (!translator) {
-        await init()
+const translate = async ({ key, text, config }: TranslatorTranslateEvent) => {
+    const interrupt = new InterruptableStoppingCriteria()
+    const criteria = new StoppingCriteriaList()
+    criteria.push(interrupt)
+    active.set(key, interrupt)
+    let partial = ''
+    const streamer = new TextStreamer(translator.tokenizer, {
+        skip_prompt: true,
+        callback_function: (chunk) => {
+            if (interrupt.interrupted) {
+                return
+            }
+            partial += chunk
+            postMessage({ status: WorkerStatus.Update, output: partial, key })
+        },
+    })
+    const options = { ...config, streamer, stopping_criteria: criteria }
+    const result = await translator(text, options)
+    if (!interrupt.interrupted) {
+        const output = Array.isArray(result[0])
+            ? result[0].map(item => item.translation_text).join(' ')
+            : result[0].translation_text
+        postMessage({ status: WorkerStatus.Result, output, key })
     }
-    const output = await translator(text, config)
-    return Array.isArray(output[0])
-        ? output[0].map(item => item.translation_text).join(' ')
-        : output[0].translation_text
 }
 
-globalThis.addEventListener(
-    'message',
-    async (event: MessageEvent<TranslatorInputEvent>) => {
-        if (event.data.action === TranslatorAction.Init) {
-            await init(event.data.model, {
-                ...event.data.options,
-                progress_callback: globalThis.postMessage,
+addEventListener('message', async ({ data }: MessageEvent<TranslatorInputEvent>) => {
+    if (data.action === 'cancel') {
+        active.get(data.key)?.interrupt()
+        return
+    }
+    try {
+        if (data.action === TranslatorAction.Init) {
+            translator = await pipeline('translation', data.model, {
+                ...data.options,
+                ...await loadOptions(data.model, data.runtime),
+                progress_callback: reportProgress,
             })
+            postMessage({ status: WorkerStatus.Ready })
         }
-        if (event.data.action === TranslatorAction.Translate) {
-            try {
-                const output = await translate(event.data.text, {
-                    ...event.data.config,
-                    callback_function: (data) => {
-                        globalThis.postMessage({
-                            status: WorkerStatus.Update,
-                            output: translator.tokenizer.decode(
-                                data[0].output_token_ids,
-                                { skip_special_tokens: true },
-                            ),
-                            // @ts-expect-error typescript error
-                            key: event.data.key,
-                        })
-                    },
-                })
-                globalThis.postMessage({
-                    status: WorkerStatus.Result,
-                    output,
-                    key: event.data.key,
-                })
-            }
-            catch (error) {
-                globalThis.postMessage({
-                    status: WorkerStatus.Error,
-                    error,
-                    key: event.data.key,
-                })
-            }
+        else {
+            await translate(data)
         }
-    },
-)
+    }
+    catch (error) {
+        postMessage({
+            status: WorkerStatus.Error,
+            error,
+            key: data.action === TranslatorAction.Translate ? data.key : undefined,
+        })
+    }
+    finally {
+        if (data.action === TranslatorAction.Translate) {
+            active.delete(data.key)
+        }
+    }
+})

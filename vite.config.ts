@@ -1,56 +1,27 @@
-import path from 'node:path'
-import ESLint from '@nabla/vite-plugin-eslint'
-import Vue from '@vitejs/plugin-vue'
+import { resolve } from 'node:path'
+import { defaultClientConditions } from 'vite'
 import { defineConfig } from 'vitest/config'
 
-// https://vitejs.dev/config/
-export default () => {
-    return defineConfig({
-        base: './',
-
-        publicDir: false,
-
-        resolve: {
-            alias: {
-                '~/': `${path.resolve(__dirname, 'src')}/`,
+export default defineConfig({
+    base: './',
+    publicDir: false,
+    // Library builds otherwise inline the full WASM binary in each worker.
+    resolve: { conditions: ['onnxruntime-web-use-extern-wasm', ...defaultClientConditions] },
+    worker: { format: 'es' },
+    test: {
+        environment: 'happy-dom',
+        setupFiles: ['@vitest/web-worker'],
+        include: ['test/**/*.test.ts'],
+    },
+    build: {
+        lib: {
+            formats: ['es'],
+            entry: {
+                'index': resolve(import.meta.dirname, 'src/index.ts'),
+                'vue/index': resolve(import.meta.dirname, 'src/vue/index.ts'),
             },
+            fileName: (_format, entryName) => `${entryName}.js`,
         },
-
-        test: {
-            globals: true,
-            environment: 'happy-dom',
-            setupFiles: ['@vitest/web-worker'],
-            testTimeout: 100000000,
-        },
-
-        build: {
-            lib: {
-                name: '@volverjs/ai',
-                formats: ['es'],
-                entry: {
-                    'index': path.resolve(__dirname, 'src/index.ts'),
-                    'vue/index': path.resolve(__dirname, 'src/vue/index.ts'),
-                },
-                fileName: (_format, entryName) => `${entryName}.js`,
-            },
-            rollupOptions: {
-                external: ['vue'],
-                output: {
-                    exports: 'named',
-                    globals: {
-                        vue: 'Vue',
-                    },
-                },
-            },
-        },
-        plugins: [
-            // https://github.com/vitejs/vite-plugin-vue
-            Vue({
-                include: [/\.vue$/],
-            }),
-
-            // https://github.com/nabla/vite-plugin-eslint
-            ESLint(),
-        ],
-    })
-}
+        rolldownOptions: { external: ['vue'] },
+    },
+})

@@ -1,99 +1,245 @@
-import {
-    WorkerStatus,
-    type WorkerOutputEvent,
-} from './types'
+import type { WorkerOutputEvent, WorkerProgressEvent, WorkerReadyEvent, WorkerResultEvent, WorkerUpdateEvent } from './types'
+import { WorkerStatus } from './types'
+
+type Callback<T> = {
+    handler: (data?: WorkerOutputEvent<T>) => void
+    key?: string
+    once?: boolean
+}
 
 export class WorkerProxy<T = string> {
-    private _ready = false
-    private _worker: Worker
-    private _callbacks = new Map<
-        WorkerStatus,
-        Set<{ handler: (data?: WorkerOutputEvent<T>) => void, key?: string }>
-    >()
+    private _state: 'idle' | 'loading' | 'ready' | 'closed' = 'idle'
+    private _callbacks = new Map<WorkerStatus, Set<Callback<T>>>()
+    private _pending = new Set<(event: WorkerOutputEvent<T>) => void>()
 
-    constructor(worker: Worker) {
-        this._worker = worker
-        this._addEventListener()
+    private _worker?: Worker
+
+    constructor(worker?: Worker) {
+        if (worker) {
+            this.attachWorker(worker)
+        }
     }
 
-    public get ready() {
-        return this._ready
-    }
-
-    public get worker() {
+    get worker() {
+        if (!this._worker) {
+            throw new DOMException('No worker is attached to this provider', 'InvalidStateError')
+        }
         return this._worker
     }
 
-    private _addEventListener() {
-        this._worker.addEventListener(
-            'message',
-            (event: MessageEvent<WorkerOutputEvent<T>>) => {
-                if (event.data.status === WorkerStatus.Ready) {
-                    this._ready = true
-                }
-                const callbacks = this._callbacks.get(event.data.status)
-                if (callbacks) {
-                    for (const callback of callbacks) {
-                        if (
-                            (WorkerStatus.Result === event.data.status
-                                || WorkerStatus.Error === event.data.status
-                                || WorkerStatus.Update === event.data.status)
-                                && event.data.key
-                                && callback.key !== event.data.key
-                        ) {
-                            continue
-                        }
-                        callback.handler(event.data)
-                        if (
-                            event.data.status === WorkerStatus.Ready
-                            || event.data.status === WorkerStatus.Error
-                            || event.data.status === WorkerStatus.Done
-                            || event.data.status === WorkerStatus.Result
-                        ) {
-                            callbacks.delete(callback)
-                        }
-                    }
-                }
-            },
-        )
+    protected attachWorker(worker: Worker) {
+        this._worker = worker
+        worker.addEventListener('message', this._onMessage)
+        worker.addEventListener('error', this._onError)
+        worker.addEventListener('messageerror', this._onMessageError)
     }
 
-    public on(
-        status: WorkerStatus,
-        callback: {
-            handler: (data?: WorkerOutputEvent<T>) => void
-            key?: string
-        },
-    ) {
+    get ready() {
+        return this._state === 'ready'
+    }
+
+    get terminated() {
+        return this._state === 'closed'
+    }
+
+    protected get initializing() {
+        return this._state === 'loading'
+    }
+
+    protected get hasWaiters() {
+        return this._pending.size > 0
+    }
+
+    private _onMessage = (event: MessageEvent<WorkerOutputEvent<T>>) => this.publish(event.data)
+
+    protected publish(data: WorkerOutputEvent<T>) {
+        if (this.terminated) {
+            return
+        }
+        if (data.status === WorkerStatus.Ready) {
+            this._state = 'ready'
+        }
+        else if (data.status === WorkerStatus.Error && !data.key) {
+            this._state = 'idle'
+        }
+        this._dispatch(data)
+    }
+
+    private _onError = (event: ErrorEvent) => {
+        this._close(event.error ?? new Error(event.message || 'Worker failed'))
+    }
+
+    private _onMessageError = () => {
+        this._close(new DOMException('Cannot deserialize worker message', 'DataCloneError'))
+    }
+
+    private _dispatch(data: WorkerOutputEvent<T>) {
+        const callbacks = this._callbacks.get(data.status)
+        const subscribers = callbacks ? [...callbacks] : []
+        for (const receive of [...this._pending]) {
+            receive(data)
+        }
+        for (const callback of subscribers) {
+            if (!callbacks?.has(callback) || ('key' in data && data.key && data.key !== callback.key)) {
+                continue
+            }
+            if (callback.once ?? [WorkerStatus.Ready, WorkerStatus.Error, WorkerStatus.Done, WorkerStatus.Result].includes(data.status)) {
+                callbacks.delete(callback)
+            }
+            try {
+                Promise.resolve(callback.handler(data)).catch(error => console.error(error))
+            }
+            catch (error) {
+                console.error(error)
+            }
+        }
+    }
+
+    public on(status: WorkerStatus, callback: Callback<T>) {
         if (!this._callbacks.has(status)) {
             this._callbacks.set(status, new Set())
         }
         this._callbacks.get(status)?.add(callback)
     }
 
-    public off(
-        status: WorkerStatus,
-        callback: {
-            handler: (data?: WorkerOutputEvent<T>) => void
-            key?: string
-        } | string,
-    ) {
-        if (!this._callbacks.has(status)) {
-            return
-        }
+    public off(status: WorkerStatus, callback: Callback<T> | string) {
+        const callbacks = this._callbacks.get(status)
         if (typeof callback === 'string') {
-            this._callbacks.get(status)?.forEach((item) => {
+            callbacks?.forEach((item) => {
                 if (item.key === callback) {
-                    this._callbacks.get(status)?.delete(item)
+                    callbacks.delete(item)
                 }
             })
-            return
         }
-        this._callbacks.get(status)?.delete(callback)
+        else {
+            callbacks?.delete(callback)
+        }
     }
 
-    public teminate() {
-        this._worker.terminate()
+    private _waitFor<R>(
+        signal: AbortSignal | undefined,
+        start: () => void,
+        handle: (event: WorkerOutputEvent<T>, resolve: (value: R) => void) => unknown,
+        key?: string,
+    ) {
+        return new Promise<R>((resolve, reject) => {
+            if (signal?.aborted) {
+                return reject(signal.reason)
+            }
+            if (this.terminated) {
+                return reject(new DOMException('Worker terminated', 'InvalidStateError'))
+            }
+            const pending = this._pending
+            const cancel = (reason: unknown) => {
+                if (!cleanup()) {
+                    return
+                }
+                reject(reason)
+                if (key && !this.terminated) {
+                    this._worker?.postMessage({ action: 'cancel', key })
+                }
+            }
+            const abort = () => cancel(signal?.reason)
+            const receive = (data: WorkerOutputEvent<T>) => {
+                if (!this._pending.has(receive) || ('key' in data && data.key && data.key !== key)) {
+                    return
+                }
+                if (data.status === WorkerStatus.Error) {
+                    cleanup()
+                    reject(data.error)
+                    return
+                }
+                try {
+                    const delivery = handle(data, (value) => {
+                        cleanup()
+                        resolve(value)
+                    })
+                    if (delivery) {
+                        Promise.resolve(delivery).catch(cancel)
+                    }
+                }
+                catch (error) {
+                    cancel(error)
+                }
+            }
+            function cleanup() {
+                signal?.removeEventListener('abort', abort)
+                return pending.delete(receive)
+            }
+            pending.add(receive)
+            signal?.addEventListener('abort', abort)
+            try {
+                start()
+            }
+            catch (error) {
+                cleanup()
+                reject(error)
+            }
+        })
+    }
+
+    protected initialize(start: () => void, options?: {
+        signal?: AbortSignal
+        onProgress?: (progress: WorkerProgressEvent) => void
+    }) {
+        if (this.ready && !options?.signal?.aborted) {
+            return Promise.resolve<WorkerReadyEvent>({ status: WorkerStatus.Ready })
+        }
+        return this._waitFor<WorkerReadyEvent>(options?.signal, () => {
+            if (!this.initializing) {
+                this._state = 'loading'
+                try {
+                    start()
+                }
+                catch (error) {
+                    this._state = 'idle'
+                    throw error
+                }
+            }
+        }, (event, resolve) => {
+            if (event.status === WorkerStatus.Ready) {
+                resolve(event)
+            }
+            else if (event.status === WorkerStatus.Progress) {
+                return options?.onProgress?.(event)
+            }
+        })
+    }
+
+    protected request(send: (key: string) => void, options?: {
+        signal?: AbortSignal
+        onUpdate?: (update: WorkerUpdateEvent<T>) => void
+    }) {
+        const key = crypto.randomUUID()
+        return this._waitFor<WorkerResultEvent<T>>(options?.signal, () => send(key), (event, resolve) => {
+            if (event.status === WorkerStatus.Result) {
+                resolve(event)
+            }
+            else if (event.status === WorkerStatus.Update) {
+                return options?.onUpdate?.(event)
+            }
+        }, key)
+    }
+
+    private _close(error: Error) {
+        if (this.terminated) {
+            return
+        }
+        this._state = 'closed'
+        this._worker?.removeEventListener('message', this._onMessage)
+        this._worker?.removeEventListener('error', this._onError)
+        this._worker?.removeEventListener('messageerror', this._onMessageError)
+        this._worker?.terminate()
+        this._dispatch({ status: WorkerStatus.Error, error })
         this._callbacks.clear()
+    }
+
+    public terminate() {
+        this._close(new DOMException('Worker terminated', 'InvalidStateError'))
+    }
+
+    /** @deprecated Use terminate() instead. */
+    public teminate() {
+        this.terminate()
     }
 }

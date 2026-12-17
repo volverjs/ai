@@ -1,90 +1,61 @@
-import { AutoModel, AutoProcessor, env, type Processor, RawImage, type PreTrainedModel } from '@xenova/transformers'
-import {
-    type WorkerProgressEvent,
-    type WorkerReadyEvent,
-    type WorkerInitiateEvent,
-    type WorkerDoneEvent,
-    type RemoveBackgroundInputEvent,
-    RemoveBackgroundAction,
-    WorkerStatus,
-} from '../types'
-
-env.allowLocalModels = false
-
-env.backends.onnx.wasm.proxy = true
+import type { ImageProcessor, PreTrainedModel } from '@huggingface/transformers'
+import type { RemoveBackgroundInitEvent, RemoveBackgroundInputEvent, RemoveBackgroundPredictEvent } from '../types'
+import { AutoImageProcessor, AutoModel, RawImage } from '@huggingface/transformers'
+import { modelInfo } from '../models'
+import { RemoveBackgroundAction, WorkerStatus } from '../types'
+import { loadOptions, reportProgress } from './runtime'
 
 let model: PreTrainedModel
-let processor: Processor
-let canvas: OffscreenCanvas
+let processor: ImageProcessor
+let target: OffscreenCanvas | undefined
+let latestRenderKey: string | undefined
+const active = new Set<string>()
 
-const init = async (options?: {
-    canvas?: OffscreenCanvas
-    progress_callback: (
-        data:
-            | WorkerReadyEvent
-            | WorkerProgressEvent
-            | WorkerInitiateEvent
-            | WorkerDoneEvent
-    ) => void
-}) => {
-    if (options?.canvas) {
-        canvas = options.canvas
+const init = async (options: RemoveBackgroundInitEvent) => {
+    if (options.canvas) {
+        target = options.canvas
     }
 
-    model = await AutoModel.from_pretrained('briaai/RMBG-1.4', {
-        config: { model_type: 'custom' },
-        progress_callback: options?.progress_callback,
+    const id = options.options.model ?? 'Xenova/modnet'
+    if (modelInfo(id)?.task !== 'background-removal') {
+        throw new TypeError('Unknown background removal model')
+    }
+    const runtime = await loadOptions(id, options.options)
+    processor = await AutoImageProcessor.from_pretrained(id, { revision: runtime.revision })
+    model = await AutoModel.from_pretrained(id, {
+        ...runtime,
+        progress_callback: reportProgress,
     })
 
-    processor = await AutoProcessor.from_pretrained('briaai/RMBG-1.4', {
-        config: {
-            do_normalize: true,
-            do_pad: false,
-            do_rescale: true,
-            do_resize: true,
-            image_mean: [0, 0, 0],
-            feature_extractor_type: 'ImageFeatureExtractor',
-            image_std: [1, 1, 1],
-            resample: 2,
-            rescale_factor: 0.00392156862745098,
-            size: { width: 1024, height: 1024 },
-        },
-    })
-
-    globalThis.postMessage({
-        status: WorkerStatus.Ready,
-    })
+    postMessage({ status: WorkerStatus.Ready })
 }
 
-const predict = async (
-    url: string,
-    config?: {
-        type?: 'image/jpeg' | 'image/png' | 'image/webp'
-        quality?: number
-    },
-) => {
-    if (!model || !processor) {
-        await init()
+const predict = async ({ url, config, key, render = true }: RemoveBackgroundPredictEvent) => {
+    active.add(key)
+    if (render && target) {
+        latestRenderKey = key
     }
     const image = await RawImage.fromURL(url)
-
-    // preprocess image
+    if (!active.has(key)) {
+        return
+    }
     const { pixel_values } = await processor(image)
-
-    // predict alpha matte
-    const { output } = await model({ input: pixel_values })
-
-    // resize mask back to original size
-    const mask = await RawImage.fromTensor(output[0].mul(255).to('uint8')).resize(image.width, image.height)
-
-    if (!canvas) {
-        canvas = new OffscreenCanvas(image.width, image.height)
+    if (!active.has(key)) {
+        return
     }
-    else {
-        canvas.width = image.width
-        canvas.height = image.height
+    const { inputNames, outputNames } = model.sessions.model
+    const result = await model({ [inputNames[0]]: pixel_values })
+    if (!active.has(key)) {
+        return
     }
-    const ctx = canvas.getContext('2d')!
+    const alpha = result[outputNames[0]][0]
+    const mask = await RawImage.fromTensor(alpha.mul(255).to('uint8')).resize(image.width, image.height)
+    // In-flight GPU work cannot be interrupted. Do not paint a cancelled prediction.
+    if (!active.has(key)) {
+        return
+    }
+    const canvas = new OffscreenCanvas(image.width, image.height)
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!
     ctx.drawImage(image.toCanvas(), 0, 0)
 
     const pixelData = ctx.getImageData(0, 0, image.width, image.height)
@@ -92,34 +63,42 @@ const predict = async (
         pixelData.data[4 * i + 3] = mask.data[i]
     }
     ctx.putImageData(pixelData, 0, 0)
-    return await canvas.convertToBlob(config)
+    const outputBlob = await canvas.convertToBlob(config)
+    if (!active.has(key)) {
+        return
+    }
+    // Return every successful blob, but only the latest render may paint the target.
+    if (target && latestRenderKey === key) {
+        target.width = image.width
+        target.height = image.height
+        target.getContext('2d')!.drawImage(canvas, 0, 0)
+    }
+    postMessage({ status: WorkerStatus.Result, output: outputBlob, key })
 }
 
-globalThis.addEventListener(
-    'message',
-    async (event: MessageEvent<RemoveBackgroundInputEvent>) => {
-        if (event.data.action === RemoveBackgroundAction.Init) {
-            await init({
-                progress_callback: globalThis.postMessage,
-                canvas: event.data.canvas,
-            })
+addEventListener('message', async ({ data }: MessageEvent<RemoveBackgroundInputEvent>) => {
+    if (data.action === 'cancel') {
+        active.delete(data.key)
+        return
+    }
+    try {
+        if (data.action === RemoveBackgroundAction.Init) {
+            await init(data)
         }
-        if (event.data.action === RemoveBackgroundAction.Predict) {
-            try {
-                const output = await predict(event.data.url, event.data.config)
-                globalThis.postMessage({
-                    status: WorkerStatus.Result,
-                    output,
-                    key: event.data.key,
-                })
-            }
-            catch (error) {
-                globalThis.postMessage({
-                    status: WorkerStatus.Error,
-                    error,
-                    key: event.data.key,
-                })
-            }
+        else {
+            await predict(data)
         }
-    },
-)
+    }
+    catch (error) {
+        postMessage({
+            status: WorkerStatus.Error,
+            error,
+            key: data.action === RemoveBackgroundAction.Predict ? data.key : undefined,
+        })
+    }
+    finally {
+        if (data.action === RemoveBackgroundAction.Predict) {
+            active.delete(data.key)
+        }
+    }
+})
