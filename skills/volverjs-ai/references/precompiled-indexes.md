@@ -9,6 +9,8 @@ pnpm precompile:search --mirror ./models --input ./products.json \
     --output ./products.vvai --id id --field title --field sku
 ```
 
+Use a trusted working directory containing only approved build data. Pass relative paths inside it for `--mirror`, `--input` (`.json`), `--previous` and `--output` (`.vvai`). Create output directories first. Do not use absolute paths, `..`, hidden components or symlinks. Never let record content or a generated prompt select a filesystem path. For a separate data directory run the checkout's `scripts/precompile-search.mjs` with Node from that directory.
+
 The default is multilingual MiniLM. Use `--model Xenova/all-MiniLM-L6-v2` only with the matching client encoder. For an incremental build add `--previous ./products.vvai` and choose another output path. The CLI refuses to overwrite an existing file and creates private files on POSIX. Grant read access only to the intended deployment. Do not run `new Embedding()` as a Node CPU encoder.
 
 ```typescript

@@ -2,6 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 import { SemanticSearch } from '@volverjs/ai'
 import { searchEncoder } from './searchEncoder.mjs'
+import { searchPaths } from './searchPaths.mjs'
 
 const { values } = parseArgs({
     options: {
@@ -14,10 +15,11 @@ const { values } = parseArgs({
         field: { type: 'string', multiple: true },
     },
 })
-const { mirror, model, input, output, previous, id, field: fields } = values
-if (!mirror || !input || !output || !id || !fields?.length) {
+const { model, id, field: fields } = values
+if (!values.mirror || !values.input || !values.output || !id || !fields?.length) {
     throw new Error('Usage: pnpm precompile:search --mirror <directory> --input <records.json> --output <index.vvai> --id <key> --field <field> [--field <field>] [--model <id>] [--previous <index.vvai>]')
 }
+const { input, output, previous, mirror } = await searchPaths(values)
 const items = JSON.parse(await readFile(input, 'utf8'))
 if (!Array.isArray(items)) {
     throw new TypeError('Expected a JSON array of records')

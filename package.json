@@ -66,7 +66,7 @@
         "build:docs": "vite build --config vite.config.docs.ts",
         "preview:docs": "vite preview --config vite.config.docs.ts",
         "test": "pnpm run test-vitest && node test/onnx.mjs",
-        "test:package": "node test/package.mjs",
+        "test:package": "node test/package.mjs && node test/precompile.mjs",
         "test:browser": "node test/package.mjs --browser",
         "bench:search": "node test/benchmark-search.mjs",
         "precompile:search": "node scripts/precompile-search.mjs",

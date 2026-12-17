@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { readdir, realpath, stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { env, LogLevel, pipeline } from '@huggingface/transformers'
 import { embeddingIdentity, modelInfo } from '@volverjs/ai'
@@ -28,11 +28,18 @@ export const searchEncoder = (mirror, id = multilingual) => {
     if (model?.task !== 'embedding') {
         throw new TypeError('Choose an embedding model from the catalog')
     }
-    const root = resolve(mirror, id, 'resolve', model.revision)
     const { dimensions, pooling, normalize, dtype } = model
     let extract
     const init = async () => {
         if (!extract) {
+            const root = resolve(await realpath(mirror), id, 'resolve', model.revision)
+            if (await realpath(root) !== root) {
+                throw new Error('Model directories must not be symbolic links')
+            }
+            const assets = await readdir(root, { recursive: true, withFileTypes: true })
+            if (assets.some(entry => !entry.isDirectory() && !entry.isFile())) {
+                throw new Error('Model assets must be regular files or directories')
+            }
             await verifyWeights(root, id, model)
             env.allowRemoteModels = false
             env.useFSCache = false

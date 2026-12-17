@@ -86,9 +86,17 @@ if (process.argv[2] === '--browser') {
         const { corpus } = await import('./searchBenchmark.mjs')
         const support = JSON.parse(readFileSync(join(app, 'search-sample.json'), 'utf8'))
         const catalog = JSON.parse(readFileSync(join(app, 'search-catalog.json'), 'utf8'))
-        const input = join(app, 'products.json')
-        writeFileSync(input, JSON.stringify(corpus(support, catalog, 10000).items))
-        run(process.execPath, ['scripts/precompile-search.mjs', '--mirror', root, '--input', input, '--output', join(output, 'products.vvai'), '--id', 'id', '--field', 'title', '--field', 'description'])
+        const { SemanticSearch } = await import('@volverjs/ai')
+        const { searchEncoder } = await import('../scripts/searchEncoder.mjs')
+        const source = searchEncoder(root)
+        try {
+            const index = new SemanticSearch(source)
+            await index.index(corpus(support, catalog, 10000).items, { id: 'id', fields: ['title', 'description'] })
+            writeFileSync(join(output, 'products.vvai'), new Uint8Array(await index.exportIndex()), { flag: 'wx', mode: 0o600 })
+        }
+        finally {
+            await source.dispose()
+        }
     }
     const runtime = createRequire(import.meta.resolve('@huggingface/transformers'))
     const mime = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html', '.json': 'application/json', '.wasm': 'application/wasm' }

@@ -114,6 +114,8 @@ pnpm precompile:search --mirror ./models --input ./products.json \
     --output ./products.vvai --id id --field title --field description
 ```
 
+Run the CLI in a trusted build directory. Use relative paths inside it for the model mirror, `.json` input and `.vvai` files. Create the output directory first. Absolute paths, parent traversal and symbolic links are not supported. To keep data outside the checkout, run `node /path/to/ai/scripts/precompile-search.mjs` from your build directory with the same relative arguments.
+
 The script defaults to multilingual MiniLM. Use `--model Xenova/all-MiniLM-L6-v2` for the English model. For incremental builds, add `--previous ./products.vvai` and choose a new output path. The script refuses to overwrite an existing file. The Node encoder uses local assets only and loads lazily when embeddings are missing. It is not a browser dependency.
 
 On the client, load the matching records separately. Metadata can differ, and records can arrive in a different order. The current record order breaks ties.

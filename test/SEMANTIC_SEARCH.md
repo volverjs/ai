@@ -95,7 +95,7 @@ On the original 10,000-record CPU snapshot, both runtimes returned 18/20 hybrid 
 
 ## Incremental builds and portable snapshots
 
-To generate the same fixture, run the following from the repository root in an empty output directory of your choice (replace `./out` with that directory). The CLI writes new files only.
+To generate the same fixture, run the following from the repository root with an existing empty `./out` directory and the model mirror in `./models`. All precompiler arguments that name files or directories must be relative to the working directory. Use real files and directories, not symlinks. The CLI writes new `.vvai` files only. The browser test takes a separate trusted mirror directory and builds its synthetic records in memory.
 
 ```bash
 node --input-type=module <<'JS'
