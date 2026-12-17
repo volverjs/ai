@@ -1,11 +1,23 @@
 import { expect, it, vi } from 'vitest'
 import { RemoveBackground } from '../src'
 
+const imageFixture = (alpha = 255) => ({
+    width: 1,
+    height: 1,
+    alpha,
+    clone() {
+        return { ...this }
+    },
+    toCanvas() {
+        return this.alpha
+    },
+})
+
 const runtime = vi.hoisted(() => ({
     loadModel: vi.fn(),
     loadProcessor: vi.fn(),
     crop: vi.fn(),
-    loadImage: vi.fn(async () => ({ width: 1, height: 1, toCanvas: vi.fn() })),
+    loadImage: vi.fn(async () => imageFixture()),
     process: vi.fn(async () => ({ pixel_values: [1] })),
     resize: vi.fn(async () => ({ data: [125] })),
 }))
@@ -118,12 +130,46 @@ it.each([[240, 320], [320, 213]])('removes padding before resizing a %i by %i ma
     }
 })
 
+it.each([[0, 0], [128, 63], [255, 125]])('composes the matte with source alpha %i before RGB conversion can discard it', async (alpha, expected) => {
+    runtime.loadImage.mockResolvedValueOnce(imageFixture(alpha))
+    runtime.loadProcessor.mockResolvedValueOnce(async (input: ReturnType<typeof imageFixture>) => {
+        // Transformers.js converts its input to RGB in place. Drawing that image would restore alpha to 255.
+        input.alpha = 255
+        return { pixel_values: [1] }
+    })
+    const model = vi.fn().mockResolvedValue({ output: [{ mul: () => ({ to: vi.fn() }) }] })
+    runtime.loadModel.mockResolvedValueOnce(Object.assign(model, {
+        sessions: { model: { inputNames: ['input'], outputNames: ['output'] } },
+    }))
+    const rgba = new Uint8ClampedArray(4)
+    vi.stubGlobal('OffscreenCanvas', class {
+        getContext = () => ({
+            drawImage: (sourceAlpha: number) => {
+                rgba[3] = sourceAlpha
+            },
+            getImageData: () => ({ data: rgba }),
+            putImageData: vi.fn(),
+        })
+
+        convertToBlob = async () => new Blob(['result'])
+    })
+    const remover = new RemoveBackground()
+    try {
+        await remover.predict('transparent.png')
+        expect(rgba[3]).toBe(expected)
+    }
+    finally {
+        remover.terminate()
+        vi.unstubAllGlobals()
+    }
+})
+
 it('skips preprocessing if the request was cancelled during decoding', async () => {
     vi.clearAllMocks()
     const decoded = Promise.withResolvers<void>()
     runtime.loadImage.mockImplementationOnce(async () => {
         await decoded.promise
-        return { width: 1, height: 1, toCanvas: vi.fn() }
+        return imageFixture()
     })
     runtime.loadModel.mockResolvedValue({})
     const remover = new RemoveBackground()

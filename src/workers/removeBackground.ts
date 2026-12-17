@@ -34,7 +34,8 @@ const predict = async ({ url, config, key, render }: RemoveBackgroundPredictEven
     if (!active.has(key)) {
         return
     }
-    const { pixel_values, reshaped_input_sizes } = await processor(image)
+    // The processor converts its input to RGB in place. Keep the original RGBA for compositing.
+    const { pixel_values, reshaped_input_sizes } = await processor(image.clone())
     if (!active.has(key)) {
         return
     }
