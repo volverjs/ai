@@ -1,3 +1,4 @@
+export * from './embedding'
 export * from './removeBackground'
 export * from './translation'
 export * from './translator'

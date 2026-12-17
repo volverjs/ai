@@ -1,4 +1,7 @@
-import { getInferenceCapabilities, getTranslationCapabilities, models, RemoveBackground, Translator } from '@volverjs/ai'
+import { Embedding, getInferenceCapabilities, getTranslationCapabilities, models, RemoveBackground, SemanticSearch, Translator } from '@volverjs/ai'
+import catalog from './search-catalog.json'
+import sample from './search-sample.json'
+import { benchmark, corpus } from './searchBenchmark.mjs'
 
 const pair = { from: 'en', to: 'it' }
 const model = 'Xenova/opus-mt-en-it'
@@ -135,7 +138,113 @@ const recover = async () => {
     }
 }
 
+const semantic = async (count) => {
+    const embedding = new Embedding({ ...mirror, model: 'Xenova/paraphrase-multilingual-MiniLM-L12-v2' })
+    const index = new SemanticSearch(embedding)
+    const status = document.querySelector('output')
+    try {
+        const data = count ? corpus(sample, catalog, count) : sample
+        const start = performance.now()
+        await embedding.init()
+        const loadMs = performance.now() - start
+        const result = await benchmark(index, data, {
+            onIndexProgress: ({ processed, total }) => {
+                status.textContent = `${processed}/${total} indexed`
+            },
+        })
+        report({ loadMs, ...result })
+        check(result.vectorBytes === data.items.length * 384 * 4, 'Unexpected vector size')
+        check(result.results.hybrid.hit3 >= data.queries.length / 2, 'Unexpected hybrid retrieval quality')
+        index.clear()
+        check(index.size === 0, 'Index still holds records')
+    }
+    finally {
+        embedding.terminate()
+    }
+}
+
+const restore = async () => {
+    const embedding = new Embedding({ ...mirror, model: 'Xenova/paraphrase-multilingual-MiniLM-L12-v2' })
+    const cache = { cacheKey: `benchmark-${crypto.randomUUID()}` }
+    const original = new SemanticSearch(embedding, cache)
+    const restored = new SemanticSearch(embedding, cache)
+    const { items } = corpus(sample, catalog, 10000)
+    const status = document.querySelector('output')
+    const options = { id: 'id', fields: ['title', 'description'] }
+    try {
+        await embedding.init()
+        const start = performance.now()
+        await original.index(items, {
+            ...options,
+            onIndexProgress: ({ processed, total }) => {
+                status.textContent = `${processed}/${total} indexed`
+            },
+        })
+        const writeMs = performance.now() - start
+        const query = catalog.queries[0].text
+        const before = await original.search(query, { mode: 'hybrid', topK: 3 })
+        original.clear()
+        const then = performance.now()
+        await restored.index(items, options)
+        const restoreMs = performance.now() - then
+        check(restored.cacheHit, 'Expected a persisted snapshot')
+        const after = await restored.search(query, { mode: 'hybrid', topK: 3 })
+        check(JSON.stringify(before) === JSON.stringify(after), 'Ranking changed after restoring the index')
+        report({ writeMs, restoreMs, count: items.length, vectorBytes: restored.vectorBytes })
+    }
+    finally {
+        embedding.terminate()
+        await restored.clearCache()
+    }
+}
+
+const precompiled = async () => {
+    const embedding = new Embedding({ ...mirror, model: 'Xenova/paraphrase-multilingual-MiniLM-L12-v2' })
+    const index = new SemanticSearch(embedding)
+    const { items, queries } = corpus(sample, catalog, 10000)
+    try {
+        const response = await fetch('/products.vvai')
+        check(response.ok, 'Expected a precompiled index')
+        const data = await response.arrayBuffer()
+        const start = performance.now()
+        await index.importIndex(data, items, { id: 'id', fields: ['title', 'description'] })
+        const importMs = performance.now() - start
+        const exact = await index.search('AX-204', { mode: 'keyword' })
+        check(!embedding.ready && index.indexStats.reused === items.length && exact[0]?.id === 'router', 'Unexpected inference or broken keyword index')
+        let hits = 0
+        for (const { text, expected } of queries) {
+            const matches = await index.search(text, { mode: 'hybrid', topK: 3 })
+            hits += Number(matches.some(hit => hit.id === expected))
+        }
+        check(hits >= queries.length / 2, 'Unexpected cross-runtime retrieval quality')
+        const products = new SemanticSearch(embedding)
+        await products.index(catalog.items, { id: 'id', fields: ['title', 'description'] })
+        const rankings = []
+        for (const phrase of ['lampada per leggere', 'Lampada per leggere', 'LAMPADA PER LEGGERE']) {
+            const matches = await products.search(phrase, { mode: 'hybrid', topK: 5 })
+            rankings.push(matches.map(hit => hit.id))
+        }
+        products.clear()
+        check(rankings.every(ids => JSON.stringify(ids) === JSON.stringify(rankings[0])), 'Keyboard capitalization changed the ranking')
+        check(rankings[0].slice(0, 2).includes('lamp') && rankings[0].slice(0, 2).includes('lamp-pro'), 'Expected both reading lamps first')
+        const then = performance.now()
+        await index.update({ upsert: [{ ...items[0], title: 'New AX-20100' }] })
+        const updateMs = performance.now() - then
+        check(index.indexStats.encoded === 1 && index.indexStats.reused === items.length - 1, 'Expected one new vector')
+        check((await index.search('AX-20100', { mode: 'keyword' }))[0]?.id === items[0].id, 'Stale product after update')
+        report({ bytes: data.byteLength, importMs, updateMs, hits, queries: queries.length, ...index.indexStats })
+    }
+    finally {
+        index.clear()
+        embedding.terminate()
+    }
+}
+
 const run = async (name) => {
+    const buttons = document.querySelectorAll('button')
+    for (const button of buttons) {
+        button.disabled = true
+    }
     try {
         if (name === 'recovery') {
             await recover()
@@ -145,6 +254,15 @@ const run = async (name) => {
         }
         else if (name === 'concurrent') {
             await concurrent()
+        }
+        else if (name === 'restore') {
+            await restore()
+        }
+        else if (name === 'precompiled') {
+            await precompiled()
+        }
+        else if (name === 'semantic' || name.startsWith('bench')) {
+            await semantic(name === 'semantic' ? undefined : Number(name.slice(5)))
         }
         else {
             if (name === 'wasm') {
@@ -156,6 +274,12 @@ const run = async (name) => {
     }
     catch (error) {
         report({ failed: name, error: String(error), stack: error.stack?.slice(0, 350) })
+    }
+    finally {
+        for (const button of buttons) {
+            button.disabled = false
+        }
+        document.querySelector('output').textContent = ''
     }
 }
 for (const button of document.querySelectorAll('button')) {

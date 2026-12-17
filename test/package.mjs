@@ -19,7 +19,22 @@ const deps = join(app, 'node_modules')
 assert(!existsSync(join(deps, 'vue')) && !existsSync(join(deps, '@huggingface/transformers')))
 const entry = join(app, 'check.ts')
 const check = () => run('tsc', ['--ignoreConfig', '--strict', '--module', 'esnext', '--moduleResolution', 'bundler', '--target', 'es2022', '--noEmit', entry])
-const core = `import { Translator, RemoveBackground, getTranslationCapabilities, models } from '@volverjs/ai'
+const core = `import { Embedding, SemanticSearch, Translator, RemoveBackground, getTranslationCapabilities, models } from '@volverjs/ai'
+const model = 'Xenova/paraphrase-multilingual-MiniLM-L12-v2'
+const encoder = new Embedding({ model })
+const index = new SemanticSearch<{ id: number, title: string }>(encoder, { cacheKey: 'help' })
+const cached: boolean = index.cacheHit
+const records = [{ id: 1, title: 'Rimborso' }]
+const config = { id: 'id', fields: ['title'] } as const
+await index.index(records, config)
+const data: ArrayBuffer = await index.exportIndex()
+await index.importIndex(data, records, config)
+await index.update({ upsert: records, remove: [2] })
+const reused: number = index.indexStats.reused
+const title: string = (await index.search('refund', { topK: 1, mode: 'hybrid', semanticWeight: 0.6 }))[0].item.title
+const comparison = await index.compare('Refund', { queryNormalization: 'preserve' })
+const hybridTitle: string = comparison.hybrid[0].item.title
+const vector: Float32Array = (await encoder.embed('refund')).output[0]
 const options = { provider: 'auto', from: 'en', to: 'it', model: 'Xenova/opus-mt-en-it', allowFallback: true } as const
 const info = await getTranslationCapabilities(options)
 const text: string = (await new Translator(options).translate('Good morning')).output
@@ -29,17 +44,34 @@ writeFileSync(entry, core)
 check()
 symlinkSync(realpathSync('node_modules/vue'), join(deps, 'vue'), 'junction')
 writeFileSync(entry, `${core}
-import { useTranslator, useRemoveBackground } from '@volverjs/ai/vue'
+import { useEmbedding, useSemanticCombobox, useSemanticSearch, useTranslator, useRemoveBackground } from '@volverjs/ai/vue'
 import { ref } from 'vue'
+const combo = useSemanticCombobox<typeof records[number]>({ model, ...config, selected: ref<number>(), queryNormalization: 'auto' })
+combo.setItems(records)
+await combo.importIndex(data, records)
+const optionTitle: string = (await combo.searchFunction('Rimborso'))[0].title
+const ui = useSemanticSearch<{ id: number, title: string }>({ model })
+await ui.importIndex(new Uint8Array(data), records, config)
+await ui.update({ upsert: records })
+const exported: ArrayBuffer = await ui.exportIndex()
+const encoded: number = ui.indexStats.value.encoded
+await ui.compare('refund', { topK: 3, semanticWeight: 0.65 })
+const comparedTitle: string | undefined = ui.comparison.value?.hybrid[0]?.item.title
+const firstTitle: string = ui.results.value[0].item.title
+const vectors: Float32Array[] = useEmbedding({ model }).result.value
 const result: string = useTranslator(options).translate(ref('Hello')).result.value
 const url: string | undefined = useRemoveBackground().predict(ref('blob:local')).resultUrl.value`)
 check()
-writeFileSync(join(app, 'index.html'), '<!doctype html><meta charset="utf-8"><button id="recovery">Test interrupted loading first</button> <button id="native">Test native</button> <button id="wasm">Test WASM</button> <button id="webgpu">Test GPU</button> <button id="concurrent">Test concurrent canvas</button><pre></pre><script type="module" src="/browser.mjs"></script>')
+const precompile = process.argv[2] === '--browser' && process.argv[4] === '--precompile'
+writeFileSync(join(app, 'index.html'), `<!doctype html><meta charset="utf-8"><button id="recovery">Test interrupted loading first</button> <button id="native">Test native</button> <button id="wasm">Test WASM</button> <button id="webgpu">Test GPU</button> <button id="concurrent">Test concurrent canvas</button> <button id="semantic">Test semantic search</button> <button id="bench100">Benchmark 100</button> <button id="bench1000">Benchmark 1000</button> <button id="bench10000">Benchmark 10000</button> <button id="restore">Test IndexedDB 10000</button> ${precompile ? '<button id="precompiled">Test precompiled index</button>' : ''}<output></output><pre></pre><script type="module" src="/browser.mjs"></script>`)
 writeFileSync(join(app, 'browser.mjs'), readFileSync(new URL('./browser.mjs', import.meta.url)))
+writeFileSync(join(app, 'search-sample.json'), readFileSync(new URL('../docs/assets/search-sample.json', import.meta.url)))
+writeFileSync(join(app, 'search-catalog.json'), readFileSync(new URL('../docs/assets/search-catalog.json', import.meta.url)))
+writeFileSync(join(app, 'searchBenchmark.mjs'), readFileSync(new URL('./searchBenchmark.mjs', import.meta.url)))
 await build({ root: app, configFile: false, logLevel: 'warn' })
 const output = join(app, 'dist')
 const assets = readdirSync(join(output, 'assets'))
-for (const name of ['translator', 'removeBackground']) {
+for (const name of ['translator', 'removeBackground', 'embedding']) {
     const worker = assets.find(file => file.startsWith(`${name}-`) && file.endsWith('.js'))
     assert(worker, `Missing ${name} worker`)
     assert(statSync(join(output, 'assets', worker)).size < 2_000_000, 'Unexpected inline model or WASM binary')
@@ -50,6 +82,14 @@ if (process.argv[2] === '--browser') {
     const mirror = process.argv[3]
     assert(mirror && statSync(mirror, { throwIfNoEntry: false })?.isDirectory(), 'Pass a local model mirror as the last argument')
     const root = realpathSync(mirror)
+    if (precompile) {
+        const { corpus } = await import('./searchBenchmark.mjs')
+        const support = JSON.parse(readFileSync(join(app, 'search-sample.json'), 'utf8'))
+        const catalog = JSON.parse(readFileSync(join(app, 'search-catalog.json'), 'utf8'))
+        const input = join(app, 'products.json')
+        writeFileSync(input, JSON.stringify(corpus(support, catalog, 10000).items))
+        run(process.execPath, ['scripts/precompile-search.mjs', '--mirror', root, '--input', input, '--output', join(output, 'products.vvai'), '--id', 'id', '--field', 'title', '--field', 'description'])
+    }
     const runtime = createRequire(import.meta.resolve('@huggingface/transformers'))
     const mime = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html', '.json': 'application/json', '.wasm': 'application/wasm' }
     let offline = false
@@ -66,13 +106,18 @@ if (process.argv[2] === '--browser') {
             return
         }
         if (path === '/offline' || path === '/online') {
+            const site = req.headers['sec-fetch-site']
+            if (site && site !== 'same-origin') {
+                res.writeHead(403).end()
+                return
+            }
             offline = path === '/offline'
             res.writeHead(204).end()
             return
         }
         let file = join(output, path)
         if (path.startsWith('/models/')) {
-            if (!/^\/models\/Xenova\/(?:modnet|opus-mt-en-it)\/resolve\/[a-f0-9]{40}\/(?:onnx\/)?[\w-]+\.(?:json|onnx)$/.test(path)) {
+            if (!/^\/models\/Xenova\/(?:modnet|opus-mt-en-it|paraphrase-multilingual-MiniLM-L12-v2)\/resolve\/[a-f0-9]{40}\/(?:onnx\/)?[\w-]+\.(?:json|onnx)$/.test(path)) {
                 res.writeHead(400).end()
                 return
             }
