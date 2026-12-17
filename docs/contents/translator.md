@@ -5,14 +5,54 @@ title: Translator
 description: 'Translator allows to convert text from one language to another with the AI model of your choice.'
 ---
 
+### Select a translation provider
+
+The default is `transformers` for compatibility. Use `native` to require the [browser Translator API](https://developer.mozilla.org/en-US/docs/Web/API/Translator) or `auto` to prefer it. Native and automatic sessions are bound to a single language pair. Create a new session when switching pairs.
+
+```typescript
+import { getTranslationCapabilities, Translator } from '@volverjs/ai'
+
+const options = {
+    provider: 'auto',
+    from: 'en',
+    to: 'it',
+    model: 'Xenova/opus-mt-en-it'
+} as const
+const choice = await getTranslationCapabilities(options)
+```
+
+This probe does not create a translator, start a worker or load weights. Show `choice.provider`, `choice.download` and `choice.model` before requesting consent. `null` as the provider means that no suitable engine was found. To use the exact choice shown, run this inside a click handler:
+
+```typescript
+async function onTranslate(text: string) {
+    if (!choice.provider) {
+        return
+    }
+    const pair = { from: choice.from, to: choice.to }
+    const translator = new Translator(choice.provider === 'native'
+        ? { ...pair, provider: 'native' }
+        : { ...pair, provider: 'transformers', model: choice.model })
+    try {
+        return (await translator.translate(text)).output
+    }
+    finally {
+        translator.terminate()
+    }
+}
+```
+
+For an automatic session use `new Translator({ ...options, allowFallback: true })` only after approving that specific fallback model. The same constructor options work with `useTranslator`. Automatic selection rechecks availability. The availability probe returns `unknown` if the browser does not answer within five seconds. This timeout does not apply to a download or a translation. `downloadable` and `downloading` still use native translation. A missing API or `unavailable` can select Transformers.js. A known policy block, indeterminate availability, a rejected probe, cancellation, denied permission or an error during creation or translation never triggers a fallback. Browsers can hide policy restrictions behind `unavailable`; opt out of automatic fallback if that distinction matters.
+
+The native API requires a secure context and may need a user gesture for downloads. Use an explicit `native` session inside the gesture if the activation window is short. Native translation returns the final `output`; streaming `onUpdate` is specific to Transformers.js. Use `translator.provider` to inspect the engine and `terminate()` to release it.
+
 ### Choose a model
 
-By default, the library uses the [Xenova/nllb-200-distilled-600M](https://huggingface.co/Xenova/nllb-200-distilled-600M) model to translate text.
+Since 0.1.0, Transformers.js requires an explicit model. The former default [Xenova/nllb-200-distilled-600M](https://huggingface.co/Xenova/nllb-200-distilled-600M) is licensed under CC BY-NC 4.0 for non-commercial use. Its quantized encoder and decoder total about 895 MB. Let users decide when to start the download. The catalog uses WebAssembly for quantized translation.
 
 ```typescript
 import { Translator } from '@volverjs/ai'
 
-const translator = new Translator()
+const translator = new Translator({ model: 'Xenova/nllb-200-distilled-600M' })
 ```
 You can change the model by passing the `model` option to the constructor. You can find a list of available models [here](https://huggingface.co/models?pipeline_tag=translation&library=transformers.js&sort=downloads).
 
@@ -34,7 +74,7 @@ const translated = await translator.translate(text, {
 })
 ```
 
-For `Xenova/nllb-200-distilled-600M` model you can find the full list of supported languages [here](https://github.com/facebookresearch/flores/blob/main/flores200/README.md#languages-in-flores-200).
+For NLLB, use one of the 202 [language tokens in the pinned tokenizer](https://huggingface.co/Xenova/nllb-200-distilled-600M/blob/261c31d1a5732c67cdd16d80e8d6088507c7ccea/special_tokens_map.json) or a matching BCP 47 tag. For example, `ko` maps to `kor_Hang`. Use the exact token for language variants that share a browser alias.
 
 ### Listen updates
 
@@ -42,7 +82,8 @@ During the translation process, you can get the partial translation using the `o
 
 ```typescript
 const text = 'How are you?'
-const translated = await translator.translate(text, {
+const english = new Translator({ model: 'Xenova/opus-mt-en-it' })
+const translated = await english.translate(text, {
     from: 'eng_Latn',
     to: 'ita_Latn',
     onUpdate: ({ output }) => {
@@ -61,7 +102,7 @@ import { useTranslator } from '@volverjs/ai/vue'
 import { ref } from 'vue'
 
 const text = ref('')
-const { translate } = useTranslator()
+const { translate } = useTranslator({ model: 'Xenova/opus-mt-en-it' })
 const { result } = translate(text, {
     from: 'eng_Latn',
     to: 'ita_Latn'
@@ -89,10 +130,11 @@ const { translate } = useTranslator({
 })
 ```
 
-By default, a new worker is created for each `useTranslator` call. You can share the worker across multiple components by passing `global` option.
+`global: true` shares instances across scopes with matching provider, model, language pair and fallback consent. The reactive `provider` ref reports the active engine once ready. The last scope releases the instance automatically.
 
 ```typescript
 const { translate } = useTranslator({
+    model: 'Xenova/opus-mt-en-it',
     global: true
 })
 ```
@@ -105,15 +147,13 @@ const { result, progress } = translate(text, {
     from: 'eng_Latn',
     to: 'ita_Latn'
 })
-watch(progress, ({ file, progress: value }) => {
-    console.log(`Download of file ${file} with progress: ${value}%`)
-})
+watch(progress, files => console.log({ ...files }), { deep: true })
 ```
 
 To initialize the model manually, you can use the `init` method.
 
 ```typescript
-const { init } = useTranslator()
+const { init } = useTranslator({ model: 'Xenova/opus-mt-en-it' })
 const { isReady, progress } = init()
 ```
 
@@ -125,31 +165,18 @@ import { useTranslator } from '@volverjs/ai/vue'
 import { ref, watch } from 'vue'
 
 const text = ref('')
-const { translate } = useTranslator()
+const { translate } = useTranslator({ model: 'Xenova/opus-mt-en-it' })
 const {
     // Ref<string>
     // the partial translation and the final result
     result,
-    // Ref<{file: string, progress: number}[]>
-    // the download progress of the model
     progress,
-    // Ref<Error | undefined>
-    // the error object if an error occurs
     error,
-    // Ref<boolean>
-    // is true when an error occurs
     isError,
-    // Ref<boolean>
-    // is true when the model is downloading
     isLoading,
-    // Ref<boolean>
-    // is true when the model is ready
     isReady,
-    // Promise<string>
-    // the promise that resolves when the translation is completed
     promise,
-    // (text?: string) => Promise<string | undefined>
-    // manually execute the translation
+    cancel,
     execute
 } = translate(
     // Ref<string> | string | undefined

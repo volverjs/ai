@@ -4,7 +4,7 @@ This application uses Open Source components. You can find the source code of th
 -------------------------------------------------------------------------------
 
 ## Project
-@xenova/transformers
+@huggingface/transformers
 
 ### Source
 https://github.com/xenova/transformers.js

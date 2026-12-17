@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { VvCombobox } from '@volverjs/ui-vue/components'
+import { computed } from 'vue'
 
-const props = defineProps<{ exclude?: string }>()
+const props = defineProps<{ name: string, exclude?: string }>()
 
 const LANGUAGES = {
     'Acehnese (Arabic script)': 'ace_Arab',
@@ -116,10 +117,8 @@ const LANGUAGES = {
     'Marathi': 'mar_Deva',
     'Meitei (Bengali script)': 'mni_Beng',
     'Mesopotamian Arabic': 'acm_Arab',
-    'Minangkabau (Arabic script)': 'min_Arab',
     'Minangkabau (Latin script)': 'min_Latn',
     'Mizo': 'lus_Latn',
-    'Modern Standard Arabic (Romanized)': 'arb_Latn',
     'Modern Standard Arabic': 'arb_Arab',
     'Moroccan Arabic': 'ary_Arab',
     'Mossi': 'mos_Latn',
@@ -148,7 +147,7 @@ const LANGUAGES = {
     'Samoan': 'smo_Latn',
     'Sango': 'sag_Latn',
     'Sanskrit': 'san_Deva',
-    'Santali': 'sat_Olck',
+    'Santali (Bengali script)': 'sat_Beng',
     'Sardinian': 'srd_Latn',
     'Scottish Gaelic': 'gla_Latn',
     'Serbian': 'srp_Cyrl',
@@ -209,15 +208,10 @@ const LANGUAGES = {
     'Yue Chinese': 'yue_Hant',
     'Zulu': 'zul_Latn',
 }
-const options = Object.entries(LANGUAGES).reduce<{ label: string, value: string }[]>((acc, [label, value]) => {
-    if (props.exclude && value === props.exclude) {
-        return acc
-    }
-    acc.push({ label, value })
-    return acc
-}, [])
+const languages = Object.entries(LANGUAGES).map(([label, value]) => ({ label, value }))
+const options = computed(() => languages.filter(({ value }) => value !== props.exclude))
 </script>
 
 <template>
-    <VvCombobox :options />
+    <VvCombobox :name="props.name" :options />
 </template>

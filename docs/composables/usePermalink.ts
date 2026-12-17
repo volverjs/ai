@@ -1,4 +1,5 @@
-import { type Ref, computed, isRef } from 'vue'
+import type { Ref } from 'vue'
+import { computed, isRef } from 'vue'
 
 const getPermalink = (source: string) => {
     const [anchor, label] = source.split('</a>')

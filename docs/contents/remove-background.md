@@ -7,7 +7,7 @@ description: 'Remove the background from an image using a state-of-the-art backg
 
 ### Create an instance
 
-`@volverjs/ai` uses [briaai/RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) model.
+Since 0.1.0, the default is [Xenova/modnet](https://huggingface.co/Xenova/modnet) for **portraits** (Apache 2.0, about 26 MB). The worker probes for a WebGPU adapter and otherwise uses WebAssembly. Set `device: 'wasm'` or `device: 'webgpu'` to require one backend. For general subjects, explicitly select `new RemoveBackground({ model: 'briaai/RMBG-1.4' })`. Commercial use of [RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) requires an agreement with BRIA. The MIT license covers the library code, not the model weights.
 
 ```typescript
 import { RemoveBackground } from '@volverjs/ai'
@@ -30,7 +30,7 @@ You can customize the quality and the type of the output image using the `qualit
 The `quality` option accepts a number from 0 to 1, and the `type` option accepts the image MIME type.
 
 ```typescript
-const resultImageBlob = await removeBackground.predict(sourceImageURL, {
+const { output: resultImageBlob } = await removeBackground.predict(sourceImageURL, {
     quality: 0.5,
     type: 'image/webp'
 })
@@ -39,7 +39,7 @@ const resultImageURL = URL.createObjectURL(resultImageBlob)
 
 ### Canvas
 
-You can pass a canvas element in the DOM to the `predict` method to draw the result directly on the canvas.
+Bind a canvas on the first `init` or `predict` call. Ownership transfers to the worker. Use a separate instance and a new canvas for a different drawing target. If requests overlap, only the most recent rendering request may paint the canvas. Each successful request still returns its own blob.
 
 ```typescript
 const canvas = document.getElementById('canvas') as HTMLCanvasElement
@@ -105,14 +105,12 @@ const { predict } = useRemoveBackground({
 })
 ```
 
-The model is initialized automatically when you use the `translate` function.
+The model is initialized automatically when you use the `predict` function.
 To monitor the download progress, you can use the `progress` reactive property.
 
 ```typescript
 const { resultUrl, progress } = predict(sourceImageURL)
-watch(progress, ({ file, progress: value }) => {
-    console.log(`Download of file ${file} with progress: ${value}%`)
-})
+watch(progress, files => console.log({ ...files }), { deep: true })
 ```
 
 To initialize the model manually, you can use the `init` method.
@@ -144,37 +142,21 @@ const {
     // Ref<string | undefined>
     // the processed image URL
     resultUrl,
-    // Ref<{file: string, progress: number}[]>
-    // the download progress of the model
     progress,
-    // Ref<Error | undefined>
-    // the error object if an error occurs
     error,
-    // Ref<boolean>
-    // is true when an error occurs
     isError,
-    // Ref<boolean>
-    // is true when the model is downloading
     isLoading,
-    // Ref<boolean>
-    // is true when the model is ready
     isReady,
-    // Promise<string>
-    // the promise that resolves when the removal is completed
     promise,
-    // (sourceUrl?: string) => <Promise<Blob | undefined>>
-    // manually execute the removal
+    cancel,
     execute
 } = predict(
     // Ref<string> | string | undefined
     // the source image URL
     sourceImageURL,
     {
-        // the source language
         canvas: canvasEl,
-        // the target language
         type: 'image/webp',
-        // number (default: 0.5)
         // the quality of the output image
         quality: 0.5,
         // boolean (default: true)

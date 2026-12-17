@@ -20,3 +20,26 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - Dependencies update;
+
+## 0.1.0 - 2026-12-17
+
+### Changed
+
+- Transformers.js translation now requires an explicit model. Select `Xenova/nllb-200-distilled-600M` to retain the former non-commercial model.
+- Background removal now defaults to MODNet for portraits. Select `briaai/RMBG-1.4` explicitly for general subjects if your license allows it.
+- Vue is an optional peer dependency. Install Vue 3.5 or later in the Vue 3 line to use the composables.
+
+### Added
+
+- Native browser translation, language-pair checks and an opt-in fallback to Transformers.js.
+- A model catalog with pinned revisions, licenses and weight sizes, plus self-hosted model and runtime directories.
+- Automatic WebGPU or WebAssembly selection for background removal and explicit device selection.
+- Independent cancellation, shared model loading, retry after failed downloads and automatic cleanup in Vue.
+
+### Fixed
+
+- Worker failures now reject pending calls. A failed model session no longer prevents later requests from running.
+- If the browser does not report translation availability within five seconds, the check returns `unknown` without downloading a fallback model.
+- The multilingual translator uses the 202 language codes supported by the selected NLLB model, including Korean and Santali in Bengali script.
+- Superseded translations and cancelled images no longer replace newer results. Overlapping image requests each return their own file, but only the latest rendering request updates the canvas.
+- The examples wait for a user action before loading models. Caption generation is optional and stops when the selected image changes.

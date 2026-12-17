@@ -1,11 +1,11 @@
 <script setup>
+import { useHead } from '@unhead/vue'
+import { ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import PjFooter from '@/components/PjFooter.vue'
 import PjHeader from '@/components/PjHeader.vue'
 import { useLogger } from '@/composables/useLogger'
 import { usePermalink } from '@/composables/usePermalink'
-import { useHead } from '@unhead/vue'
-import { ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
 
 const { error: logError } = useLogger()
 
@@ -20,7 +20,7 @@ const { permalinkToPath } = usePermalink()
 let MainContent
 try {
     const { attributes, toc, VueComponentWith } = await import(
-        `@/contents/${route.params.name}.md`
+        `@/contents/${route.params.name}.md`,
     )
     section.value = attributes.section
     title.value = attributes.title
@@ -67,7 +67,7 @@ const wrapperEl = ref()
                         Powerful AI Tools Made Easy
                     </h1>
                     <h2 class="vv-text vv-text--size-3 text-gray-lighten-5 max-w-screen-xs">
-                        An Hugging Face Transformers.js wrapper with Web Workers.
+                        Translate text and remove backgrounds locally in your browser.
                     </h2>
                 </div>
             </div>
@@ -137,8 +137,3 @@ const wrapperEl = ref()
         </aside>
     </div>
 </template>
-
-<route lang="yaml">
-meta:
-    layout: default
-</route>
