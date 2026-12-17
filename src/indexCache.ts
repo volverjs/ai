@@ -1,20 +1,37 @@
 const databaseName = '@volverjs/ai:semantic-search'
 const collection = 'snapshots'
 
-const open = () => new Promise<IDBDatabase>((resolve, reject) => {
+const open = (signal?: AbortSignal) => new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(databaseName, 1)
-    request.onupgradeneeded = () => request.result.createObjectStore(collection)
-    request.onerror = () => reject(new Error('Cannot open the local search cache', { cause: request.error }))
-    request.onblocked = () => {
+    const abandon = () => {
+        // Queued opens cannot be cancelled. A late upgrade must not recreate a deleted cache.
+        request.onupgradeneeded = () => request.transaction?.abort()
         request.onsuccess = () => request.result.close()
+    }
+    const abort = () => {
+        abandon()
+        reject(signal?.reason)
+    }
+    signal?.addEventListener('abort', abort, { once: true })
+    request.onupgradeneeded = () => request.result.createObjectStore(collection)
+    request.onerror = () => {
+        signal?.removeEventListener('abort', abort)
+        reject(new Error('Cannot open the local search cache', { cause: request.error }))
+    }
+    request.onblocked = () => {
+        signal?.removeEventListener('abort', abort)
+        abandon()
         reject(new Error('Cannot open the local search cache'))
     }
-    request.onsuccess = () => resolve(request.result)
+    request.onsuccess = () => {
+        signal?.removeEventListener('abort', abort)
+        resolve(request.result)
+    }
 })
 
 const transact = async <T>(mode: IDBTransactionMode, operation: (store: IDBObjectStore) => IDBRequest<T>, signal?: AbortSignal) => {
     signal?.throwIfAborted()
-    const db = await open()
+    const db = await open(signal)
     try {
         signal?.throwIfAborted()
         return await new Promise<T>((resolve, reject) => {

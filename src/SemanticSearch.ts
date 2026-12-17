@@ -99,6 +99,26 @@ const combinedSignal = (controller: AbortController, signal?: AbortSignal) => si
     ? AbortSignal.any([controller.signal, signal])
     : controller.signal
 
+// Custom encoders and progress callbacks may ignore cancellation or abort synchronously.
+const abortable = async <T>(pending: Promise<T>, signal: AbortSignal) => {
+    let abort: () => void
+    const cancelled = new Promise<never>((_, reject) => {
+        abort = () => reject(signal.reason)
+        if (signal.aborted) {
+            abort()
+        }
+        else {
+            signal.addEventListener('abort', abort, { once: true })
+        }
+    })
+    try {
+        return await Promise.race([cancelled, pending])
+    }
+    finally {
+        signal.removeEventListener('abort', abort!)
+    }
+}
+
 /** An in-memory vector and keyword index. Its embedding source is borrowed, not owned. */
 export class SemanticSearch<T extends object> {
     private entries: Entry<T>[] = []
@@ -228,15 +248,16 @@ export class SemanticSearch<T extends object> {
             signal.throwIfAborted()
             const stats = await this.encode(rows, vectors, schema, batchSize, options, signal)
             signal.throwIfAborted()
-            this.assertEncoder(schema)
             const entries = rows.map((row, i) => ({ ...row, vector: vectors[i]! }))
             const keywords = new KeywordIndex(rows, incremental ? this.keywords : undefined)
             const unchanged = incremental && !stats.encoded && this.size === rows.length
             if (this.cache && !cacheHit && !unchanged) {
                 const snapshot = await serializeIndex(schema.local, entries, signal)
+                this.assertEncoder(schema)
                 await this.cache.write(snapshot, signal)
             }
             signal.throwIfAborted()
+            this.assertEncoder(schema)
             this.replace(entries, keywords, schema, stats, cacheHit)
             return rows.length
         }
@@ -262,14 +283,19 @@ export class SemanticSearch<T extends object> {
         })
         const reused = rows.length - missing.length
         let width = schema.dimensions ?? vectors.find(vector => vector !== undefined)?.length
+        const report = (processed: number) => {
+            const pending = options.onIndexProgress?.({ processed, total: rows.length })
+            return pending && abortable(pending, signal)
+        }
         if (!missing.length) {
-            await options.onIndexProgress?.({ processed: reused, total: rows.length })
+            await report(reused)
         }
         for (let offset = 0; offset < missing.length; offset += batchSize) {
             signal.throwIfAborted()
             this.assertEncoder(schema)
             const batch = missing.slice(offset, offset + batchSize)
-            const { output } = await this.source.embed(batch.map(i => rows[i].text), { signal, onProgress: options.onProgress })
+            const request = this.source.embed(batch.map(i => rows[i].text), { signal, onProgress: options.onProgress })
+            const { output } = await abortable(request, signal)
             signal.throwIfAborted()
             this.assertEncoder(schema)
             if (output.length !== batch.length) {
@@ -280,7 +306,7 @@ export class SemanticSearch<T extends object> {
                 width ??= vector.length
                 vectors[i] = vector
             }
-            await options.onIndexProgress?.({ processed: reused + offset + batch.length, total: rows.length })
+            await report(reused + offset + batch.length)
         }
         return { encoded: missing.length, reused }
     }
@@ -322,7 +348,8 @@ export class SemanticSearch<T extends object> {
             return hits
         }
         this.assertEncoder(this.schema)
-        const { output } = await this.source.embed([text], { signal, onProgress: options.onProgress })
+        const request = this.source.embed([text], { signal, onProgress: options.onProgress })
+        const { output } = await abortable(request, signal)
         signal.throwIfAborted()
         this.assertEncoder(this.schema)
         if (output.length !== 1) {

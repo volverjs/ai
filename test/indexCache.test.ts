@@ -1,6 +1,7 @@
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Embedding, models, SemanticSearch } from '../src'
+import { IndexCache } from '../src/indexCache'
 import { controlWorkers } from './controlledWorker'
 
 const workerOf = controlWorkers()
@@ -64,6 +65,44 @@ describe('opt-in search persistence', () => {
         store.clear()
         await store.index(rows, options)
         expect(store.cacheHit).toBe(true)
+    })
+
+    it.each(['read', 'write'])('settles an aborted %s before a queued open succeeds and closes the late connection', async (operation) => {
+        const close = vi.fn()
+        const request = { result: { close } } as unknown as IDBOpenDBRequest
+        vi.spyOn(indexedDB, 'open').mockReturnValueOnce(request)
+        const storage = new IndexCache('test', 'model')
+        const controller = new AbortController()
+        const pending = operation === 'read' ? storage.read(controller.signal) : storage.write(new ArrayBuffer(0), controller.signal)
+        controller.abort()
+        const result = await Promise.race([pending.catch(error => error), new Promise(resolve => setTimeout(resolve, 0))])
+        request.onsuccess?.(new Event('success'))
+        await expect(pending).rejects.toBe(controller.signal.reason)
+        expect(close).toHaveBeenCalledOnce()
+        expect(result).toBe(controller.signal.reason)
+    })
+
+    it('refuses to publish a stale encoder after the cache write', async () => {
+        const source = { cacheIdentity: 'a', embed: create().embed }
+        const store = new SemanticSearch<typeof rows[number]>(source, cache)
+        await store.index(rows, options)
+        const started = Promise.withResolvers<void>()
+        const pending = Promise.withResolvers<void>()
+        const write = vi.spyOn(IndexCache.prototype, 'write').mockImplementationOnce(() => {
+            started.resolve()
+            return pending.promise
+        })
+        try {
+            const build = store.index([{ ...rows[0], title: 'Changed' }], options)
+            await started.promise
+            source.cacheIdentity = 'b'
+            pending.resolve()
+            await expect(build).rejects.toThrow('encoder')
+            expect((await store.search('private', { mode: 'keyword' }))[0].item).toBe(rows[0])
+        }
+        finally {
+            write.mockRestore()
+        }
     })
 
     it('keys catalog embeddings by model, revision, dtype, pooling and normalization', () => {

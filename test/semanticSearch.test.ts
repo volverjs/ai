@@ -62,6 +62,47 @@ describe('local cosine search', () => {
         expect((await store.search('Money')).map(item => item.id)).toEqual(['a'])
     })
 
+    it.each(['index', 'search', 'compare'] as const)('stops waiting for an uncooperative encoder during %s', async (operation) => {
+        const { store, embed } = setup()
+        await store.index([items[0]], options)
+        const pending = Promise.withResolvers<Awaited<ReturnType<typeof encode>>>()
+        embed.mockReturnValueOnce(pending.promise)
+        const controller = new AbortController()
+        const { signal } = controller
+        const work = operation === 'index' ? store.index(items, { ...options, signal }) : store[operation]('Refund', { signal })
+        const reason = new Error('stop waiting')
+        controller.abort(reason)
+        const result = await Promise.race([work.catch(error => error), new Promise(resolve => setTimeout(resolve, 0))])
+        pending.reject(new Error('late error'))
+        expect(result).toBe(reason)
+        expect(store.size).toBe(1)
+    })
+
+    it.each([true, false])('aborts pending progress on reused and newly encoded rows (reuse: %s)', async (reuse) => {
+        const { store, embed } = setup()
+        await store.index(items, options)
+        embed.mockClear()
+        const started = Promise.withResolvers<void>()
+        const pending = Promise.withResolvers<void>()
+        const controller = new AbortController()
+        const build = store.index(items, {
+            ...options,
+            rebuild: !reuse,
+            signal: controller.signal,
+            onIndexProgress: () => {
+                started.resolve()
+                return pending.promise
+            },
+        })
+        await started.promise
+        controller.abort()
+        const result = await Promise.race([build.catch(error => error), new Promise(resolve => setTimeout(resolve, 0))])
+        pending.resolve()
+        expect(result).toBe(controller.signal.reason)
+        expect(embed).toHaveBeenCalledTimes(reuse ? 0 : 1)
+        expect(store.size).toBe(3)
+    })
+
     it('does not publish late vectors after a newer build or after clear', async () => {
         const { store, embed } = setup()
         const pending = Promise.withResolvers<Awaited<ReturnType<typeof encode>>>()
