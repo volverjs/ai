@@ -2,6 +2,7 @@
 import { useHead } from '@unhead/vue'
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import PjCodeBlock from '@/components/PjCodeBlock.vue'
 import PjFooter from '@/components/PjFooter.vue'
 import PjHeader from '@/components/PjHeader.vue'
 import { useLogger } from '@/composables/useLogger'
@@ -27,7 +28,7 @@ try {
     description.value = attributes.description
     hero.value = attributes.hero
     permalinks.value = toc.map(({ content }) => permalinkToPath(content))
-    MainContent = VueComponentWith()
+    MainContent = VueComponentWith({ PjCodeBlock })
 }
 catch (error) {
     logError(error)
@@ -74,14 +75,14 @@ const wrapperEl = ref()
         </div>
     </div>
     <div ref="wrapperEl" class="flex flex-1 justify-center">
-        <div class="w-full lg:w-10/12 xl:w-9/12 xxl:w-7/12 pr-3/12 p-16">
+        <div class="w-full min-w-0 max-w-screen-md lg:w-11/12 xl:w-9/12 p-16">
             <PjHeader
                 v-if="section || title || description"
                 :section
                 :title
                 :description
             />
-            <div class="preflight">
+            <div class="vv-prose docs-content">
                 <Suspense>
                     <MainContent />
                 </Suspense>

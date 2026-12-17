@@ -2,48 +2,53 @@
 index: 1
 section: Get Started
 title: Remove Background
-description: 'Remove the background from an image using a state-of-the-art background removal AI model, designed to effectively separate foreground from background in a range of categories and image types.'
+description: 'Isolate a subject in the browser and export a transparent image.'
 ---
 
-### Create an instance
+### Choose a model
 
-Since 0.1.0, the default is [Xenova/modnet](https://huggingface.co/Xenova/modnet) for **portraits** (Apache 2.0, about 26 MB). The worker probes for a WebGPU adapter and otherwise uses WebAssembly. Set `device: 'wasm'` or `device: 'webgpu'` to require one backend. For general subjects, explicitly select `new RemoveBackground({ model: 'briaai/RMBG-1.4' })`. Commercial use of [RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) requires an agreement with BRIA. The MIT license covers the library code, not the model weights.
+- **People, pets and objects:** the playground uses [U²-Netp](https://huggingface.co/BritishWerewolf/U-2-Netp) (4.6 MB, Apache 2.0) on WebAssembly. It works best with one prominent subject.
+- **Human portraits:** `new RemoveBackground()` defaults to [MODNet](https://huggingface.co/Xenova/modnet) (26 MB, Apache 2.0). It selects WebGPU when available, otherwise WebAssembly.
+- **General subjects with BRIA:** `briaai/RMBG-1.4` requires a separate agreement for commercial use. Check the [model license](https://huggingface.co/briaai/RMBG-1.4) before loading it.
 
 ```typescript
 import { RemoveBackground } from '@volverjs/ai'
 
-const removeBackground = new RemoveBackground()
+const removeBackground = new RemoveBackground({
+    model: 'BritishWerewolf/U-2-Netp'
+})
 ```
 
 ### Process an image
 
-To remove the background from an image, use the `predict` method passing the image URL.
+Pass `predict` a URL for an image in your app, a blob URL or a remote image that allows cross-origin requests. The `output` is a PNG blob by default.
 
 ```typescript
-const sourceImageURL = 'https://example.com/image.jpg'
-const result = await removeBackground.predict(sourceImageURL)
+const sourceImageURL = '/photos/dog.jpg'
+const { output } = await removeBackground.predict(sourceImageURL)
 ```
 
-The URL could be a local file or a remote file. The library automatically downloads the image and processes it.
-
-You can customize the quality and the type of the output image using the `quality` and `type` options.
-The `quality` option accepts a number from 0 to 1, and the `type` option accepts the image MIME type.
+Use PNG or WebP to keep transparency. For a smaller WebP file, set `quality` between 0 and 1. JPEG does not support transparency.
 
 ```typescript
-const { output: resultImageBlob } = await removeBackground.predict(sourceImageURL, {
-    quality: 0.5,
-    type: 'image/webp'
+const result = await removeBackground.predict(sourceImageURL, {
+    type: 'image/webp',
+    quality: 0.85
 })
-const resultImageURL = URL.createObjectURL(resultImageBlob)
+const previewURL = URL.createObjectURL(result.output)
 ```
+
+Call `URL.revokeObjectURL(previewURL)` when you discard the preview.
 
 ### Canvas
 
-Bind a canvas on the first `init` or `predict` call of a fresh instance. Use a separate instance and a new canvas for a different drawing target. The worker processes the image, but the caller checks cancellation and request order before painting. Each successful request returns its own blob, even when only the latest request may paint.
+Bind a canvas on the first `init` or `predict` call of a fresh instance. The worker processes the image, but the caller checks cancellation and request order before painting. Each successful request returns its own blob, even when only the latest request may paint.
 
 ```typescript
-const canvas = document.getElementById('canvas') as HTMLCanvasElement
-const canvasRemover = new RemoveBackground()
+const canvas = document.querySelector<HTMLCanvasElement>('#canvas')!
+const canvasRemover = new RemoveBackground({
+    model: 'BritishWerewolf/U-2-Netp'
+})
 await canvasRemover.predict(sourceImageURL, { canvas })
 ```
 
@@ -58,15 +63,17 @@ await canvasRemover.predict(sourceImageURL, { canvas })
 
 ### Vue.js
 
-If you are using Vue.js, you can use the Composition API to create a reactive background removal.
+Pass the same model to `useRemoveBackground` to reproduce the playground. The composable manages the preview URL for you.
 
 ```markup
 <script lang="ts" setup>
 import { useRemoveBackground } from '@volverjs/ai/vue'
 import { ref } from 'vue'
 
-const sourceImageURL = ref('https://example.com/image.jpg')
-const { predict } = useRemoveBackground()
+const sourceImageURL = ref('/photos/dog.jpg')
+const { predict } = useRemoveBackground({
+    model: 'BritishWerewolf/U-2-Netp'
+})
 const { resultUrl } = predict(sourceImageURL)
 </script>
 

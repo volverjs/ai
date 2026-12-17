@@ -326,7 +326,7 @@ const {
 
 ## Remove Background
 
-`new RemoveBackground()` now uses [MODNet](https://huggingface.co/Xenova/modnet) for portraits. For general subjects, choose `new RemoveBackground({ model: 'briaai/RMBG-1.4' })` explicitly after checking the [BRIA license](https://huggingface.co/briaai/RMBG-1.4). Both models support `device: 'auto'`, `'wasm'` or `'webgpu'`.
+`new RemoveBackground()` uses [MODNet](https://huggingface.co/Xenova/modnet) for human portraits. For pets, vehicles and other distinct foreground subjects, the playground uses `new RemoveBackground({ model: 'BritishWerewolf/U-2-Netp' })` (4.6 MB, WebAssembly). MODNet and [BRIA RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) support both WebGPU and WebAssembly. Check BRIA's license before selecting its model.
 
 ### Process an image
 To remove the background from an image, use the `predict` method passing the image URL.
@@ -493,7 +493,8 @@ Changing from 0.0.x:
 | [Xenova/opus-mt-en-it](https://huggingface.co/Xenova/opus-mt-en-it) | English to Italian | 128.6 MB | WASM, q8 | [Apache 2.0 upstream](https://huggingface.co/Helsinki-NLP/opus-mt-en-it) |
 | [Xenova/opus-mt-it-en](https://huggingface.co/Xenova/opus-mt-it-en) | Italian to English | 128.9 MB | WASM, q8 | [Apache 2.0 upstream](https://huggingface.co/Helsinki-NLP/opus-mt-it-en) |
 | [Xenova/nllb-200-distilled-600M](https://huggingface.co/Xenova/nllb-200-distilled-600M) | Multilingual research | 894.6 MB | WASM, q8 | CC BY-NC 4.0 |
-| [Xenova/modnet](https://huggingface.co/Xenova/modnet) | Portraits | 25.9 MB | WebGPU or WASM, fp32 | Apache 2.0 |
+| [Xenova/modnet](https://huggingface.co/Xenova/modnet) | Human portraits | 25.9 MB | WebGPU or WASM, fp32 | Apache 2.0 |
+| [BritishWerewolf/U-2-Netp](https://huggingface.co/BritishWerewolf/U-2-Netp) | Single foreground subjects | 4.6 MB | WASM, fp32 | Apache 2.0 |
 | [briaai/RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) | General subjects | 176.2 MB | WebGPU or WASM, fp32 | BRIA commercial agreement required for commercial use |
 
 Sizes exclude tokenizers, configuration and runtime files. OPUS license links refer to the original models; the ONNX conversions do not declare separate license metadata. Check distribution rights before hosting weights. The exported `models` and `modelInfo(id)` expose the pinned revision and exact weight bytes. Custom translation models are outside this catalog.
@@ -518,7 +519,7 @@ const remover = new RemoveBackground({
 
 Both classes and composables accept the two optional asset roots above. Set **both** to avoid external model and ONNX Runtime requests. Use trusted HTTP(S) directories without credentials, queries or fragments. The runtime directory serves executable JavaScript. Never take it from user input. Configure CORS when serving assets across origins. Relative image URLs resolve against the page base URL. Remote input image URLs still cause a fetch. For completely local inputs, pass a `File` to the Vue composable or a blob URL to the core.
 
-- Mirror the Hugging Face repository layout under `modelBaseUrl/<model-id>/resolve/<revision>/`. For example, `models/Xenova/modnet/resolve/fa2fa546052fba4c08921230a26cc69a333fca12/`. Keep `config.json` and the model-specific JSON files. For MODNet include `preprocessor_config.json` and `onnx/model.onnx`. For OPUS include `tokenizer.json`, `tokenizer_config.json`, `generation_config.json`, `onnx/encoder_model_quantized.onnx` and `onnx/decoder_model_merged_quantized.onnx`.
+- Mirror the Hugging Face repository layout under `modelBaseUrl/<model-id>/resolve/<revision>/`. For example, `models/Xenova/modnet/resolve/fa2fa546052fba4c08921230a26cc69a333fca12/`. Keep `config.json` and the model-specific JSON files. For MODNet and U²-Netp include `preprocessor_config.json` and `onnx/model.onnx`. For OPUS include `tokenizer.json`, `tokenizer_config.json`, `generation_config.json`, `onnx/encoder_model_quantized.onnx` and `onnx/decoder_model_merged_quantized.onnx`.
 - Under `wasmBaseUrl`, serve `ort-wasm-simd-threaded.asyncify.mjs` and `ort-wasm-simd-threaded.asyncify.wasm` from the exact `onnxruntime-web` version in the lockfile. Include the same pair without `.asyncify` for older Safari. Serve `.wasm` as `application/wasm`, `.mjs` as JavaScript and support byte ranges on weights.
 - Browser caches can be evicted. The library does not install a service worker or cache the application shell. See [release checks](test/RELEASE.md) for the actual offline scope and tested environments.
 

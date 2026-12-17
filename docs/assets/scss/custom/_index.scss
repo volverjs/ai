@@ -1,6 +1,5 @@
 @use './prism-themes/light';
 @use './prism-themes/dark';
-@use '@volverjs/style/scss/components/vv-card';
 
 html,
 body,
@@ -13,7 +12,7 @@ body,
 // scrollbar
 ::-webkit-scrollbar {
     width: 5px;
-    height: 0px;
+    height: var(--spacing-8);
     border: 1px solid var(--color-surface-1);
 }
 
@@ -25,25 +24,16 @@ body,
     background-color: var(--color-surface-1);
 }
 
-// prism syntax highlight
-pre[class*='language-'] {
-    @extend %vv-card;
+.docs-content {
+    overflow-wrap: anywhere;
 
-    margin-bottom: var(--spacing-md);
-}
+    :not(pre) > code {
+        background: var(--color-surface-2);
+    }
 
-code[class*='language-'] {
-    @extend %vv-card__content;
-
-    font-family: var(--font-mono);
-    font-size: var(--text-14);
-    direction: ltr;
-    text-align: left;
-    white-space: pre;
-    word-spacing: normal;
-    word-break: normal;
-    tab-size: 4;
-    hyphens: none;
+    .header-anchor {
+        text-decoration: none;
+    }
 }
 
 // vue transitions

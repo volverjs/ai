@@ -10,6 +10,15 @@ import Stylelint from 'vite-plugin-stylelint'
 import VueRouter from 'vue-router/vite'
 import packageJson from './package.json' with { type: 'json' }
 
+const codeBlocks = (md: MarkdownIt) => {
+    const fence = md.renderer.rules.fence!
+    md.renderer.rules.fence = (tokens, index, options, env, renderer) => {
+        const lang = tokens[index].info.trim().split(/\s+/)[0]
+        const code = fence(tokens, index, options, env, renderer)
+        return `<pj-code-block language="${md.utils.escapeHtml(lang)}">${code}</pj-code-block>\n`
+    }
+}
+
 export default defineConfig(({ mode }) => ({
     resolve: {
         conditions: ['onnxruntime-web-use-extern-wasm', ...defaultClientConditions],
@@ -33,6 +42,7 @@ export default defineConfig(({ mode }) => ({
             mode: [Mode.HTML, Mode.VUE, Mode.TOC],
             markdownIt: MarkdownIt({ html: true, linkify: true })
                 .use(MarkdownItPrism)
+                .use(codeBlocks)
                 .use(MarkdownItAnchor, {
                     permalink: MarkdownItAnchor.permalink.ariaHidden({
                         placement: 'before',

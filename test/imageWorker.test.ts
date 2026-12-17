@@ -3,6 +3,8 @@ import { RemoveBackground } from '../src'
 
 const runtime = vi.hoisted(() => ({
     loadModel: vi.fn(),
+    loadProcessor: vi.fn(),
+    crop: vi.fn(),
     loadImage: vi.fn(async () => ({ width: 1, height: 1, toCanvas: vi.fn() })),
     process: vi.fn(async () => ({ pixel_values: [1] })),
     resize: vi.fn(async () => ({ data: [125] })),
@@ -12,10 +14,10 @@ vi.mock('@huggingface/transformers', () => ({
     env: {},
     LogLevel: { NONE: 50 },
     AutoModel: { from_pretrained: runtime.loadModel },
-    AutoImageProcessor: { from_pretrained: async () => runtime.process },
+    AutoImageProcessor: { from_pretrained: runtime.loadProcessor.mockResolvedValue(runtime.process) },
     RawImage: {
         fromURL: runtime.loadImage,
-        fromTensor: () => ({ resize: runtime.resize }),
+        fromTensor: () => ({ crop: runtime.crop, resize: runtime.resize }),
     },
 }))
 
@@ -66,6 +68,51 @@ it.each(['cancelled', 'superseded'])('prevents a %s image from overwriting the c
     }
     finally {
         release()
+        remover.terminate()
+        vi.unstubAllGlobals()
+    }
+})
+
+it('keeps MODNet in NCHW layout on WebGPU', async () => {
+    vi.clearAllMocks()
+    vi.stubGlobal('navigator', { gpu: { requestAdapter: async () => ({}) } })
+    runtime.loadModel.mockResolvedValue({})
+    const remover = new RemoveBackground()
+    try {
+        await remover.init()
+        expect(runtime.loadModel).toHaveBeenCalledWith('Xenova/modnet', expect.objectContaining({
+            device: 'webgpu',
+            session_options: { executionProviders: [{ name: 'webgpu', preferredLayout: 'NCHW' }] },
+        }))
+    }
+    finally {
+        remover.terminate()
+        vi.unstubAllGlobals()
+    }
+})
+
+it.each([[240, 320], [320, 213]])('removes padding before resizing a %i by %i matte and preserves source alpha', async (height, width) => {
+    vi.clearAllMocks()
+    const process = Object.assign(async () => ({ pixel_values: [1], reshaped_input_sizes: [[height, width]] }), { do_pad: true })
+    runtime.loadProcessor.mockResolvedValueOnce(process)
+    runtime.crop.mockResolvedValueOnce({ resize: runtime.resize })
+    const model = vi.fn().mockResolvedValue({ mask: [{ mul: () => ({ to: vi.fn() }) }] })
+    runtime.loadModel.mockResolvedValueOnce(Object.assign(model, {
+        sessions: { model: { inputNames: ['input.1'], outputNames: ['mask'] } },
+    }))
+    const rgba = new Uint8ClampedArray([10, 20, 30, 128])
+    vi.stubGlobal('OffscreenCanvas', class {
+        getContext = () => ({ drawImage: vi.fn(), getImageData: () => ({ data: rgba }), putImageData: vi.fn() })
+        convertToBlob = async () => new Blob(['result'])
+    })
+    const remover = new RemoveBackground({ model: 'BritishWerewolf/U-2-Netp' })
+    try {
+        await remover.predict('photo')
+        expect(runtime.crop).toHaveBeenCalledExactlyOnceWith([0, 0, width - 1, height - 1])
+        expect(runtime.resize).toHaveBeenCalledExactlyOnceWith(1, 1)
+        expect(rgba[3]).toBe(Math.round(128 * 125 / 255))
+    }
+    finally {
         remover.terminate()
         vi.unstubAllGlobals()
     }
