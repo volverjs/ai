@@ -14,7 +14,7 @@ export type IndexStats = { readonly encoded: number, readonly reused: number }
 export type IndexChanges<T> = { upsert?: readonly T[], remove?: readonly SearchId[] }
 export type UpdateOptions = EmbeddingRequest & {
     batchSize?: number
-    onIndexProgress?: (progress: IndexProgress) => void
+    onIndexProgress?: (progress: IndexProgress) => void | Promise<void>
 }
 export type IndexOptions<T> = UpdateOptions & Selection<T> & { rebuild?: boolean }
 export type ImportOptions<T> = UpdateOptions & Selection<T> & { allowUpdates?: boolean }
@@ -43,6 +43,16 @@ export interface EmbeddingSource {
 type Entry<T> = Row<T> & { vector: Float32Array }
 type Schema<T> = Selection<T> & { local: string, portable?: string, dimensions?: number }
 type Precompiled = { data: IndexData, identity: string, allowUpdates?: boolean }
+
+const emptyStats: IndexStats = { encoded: 0, reused: 0 }
+
+const fromFile = async <T>(file: Precompiled, rows: Row<T>[], dimensions: number | undefined, signal: AbortSignal) => {
+    const imported = await restoreIndex(file.data, file.identity, rows, dimensions, signal)
+    if (!imported.complete && file.allowUpdates !== true) {
+        throw new InvalidIndexError('Search index does not match the supplied records')
+    }
+    return imported.vectors
+}
 
 const schemaFor = <T>(source: EmbeddingSource, { id, fields }: Selection<T>): Schema<T> => {
     const identity = source.indexIdentity ?? source.cacheIdentity
@@ -98,7 +108,7 @@ export class SemanticSearch<T extends object> {
     private readonly cache?: IndexCache
     private restored = false
     private schema?: Schema<T>
-    private stats: IndexStats = { encoded: 0, reused: 0 }
+    private stats = emptyStats
 
     get indexStats() {
         return { ...this.stats }
@@ -205,11 +215,7 @@ export class SemanticSearch<T extends object> {
             let vectors: (Float32Array | undefined)[]
             let cacheHit = false
             if (file) {
-                const imported = await restoreIndex(file.data, file.identity, rows, schema.dimensions, signal)
-                if (!imported.complete && file.allowUpdates !== true) {
-                    throw new InvalidIndexError('Search index does not match the supplied records')
-                }
-                vectors = imported.vectors
+                vectors = await fromFile(file, rows, schema.dimensions, signal)
             }
             else if (incremental) {
                 vectors = reuse(rows, this.entries)
@@ -241,8 +247,8 @@ export class SemanticSearch<T extends object> {
         }
     }
 
-    private assertEncoder(schema: Schema<T> | undefined) {
-        if (!schema || schema.local !== schemaFor(this.source, schema).local) {
+    private assertEncoder(schema: Schema<T>) {
+        if (schema.local !== schemaFor(this.source, schema).local) {
             throw new Error('The embedding encoder changed. Rebuild the index before searching.')
         }
     }
@@ -297,10 +303,11 @@ export class SemanticSearch<T extends object> {
 
     private async rank(query: string, options: ComparisonOptions, mode: SearchMode | 'all', signal: AbortSignal) {
         signal.throwIfAborted()
-        const { topK, minScore, semanticWeight, queryNormalization } = validateRanking(options)
+        const ranking = validateRanking(options)
+        const { topK, minScore, semanticWeight, queryNormalization } = ranking
         const hits: SearchComparison<T> = { semantic: [], keyword: [], hybrid: [] }
         const text = normalizeQuery(query, queryNormalization)
-        if (!this.size || !text) {
+        if (!this.schema || !this.size || !text) {
             return hits
         }
         const keywordOnly = mode === 'keyword' || (mode === 'hybrid' && semanticWeight === 0)
@@ -327,21 +334,27 @@ export class SemanticSearch<T extends object> {
             hits.semantic = topMatches(this.entries, scores.entries(), topK, minScore)
         }
         if (mode === 'all' || mode === 'hybrid') {
-            if (semanticWeight === 0 || semanticWeight === 1) {
-                hits.hybrid = semanticWeight === 0 ? hits.keyword : hits.semantic
-            }
-            else {
-                // Fuse before truncation: a winner may be below topK in both individual rankings.
-                for (let i = 0; i < scores.length; i++) {
-                    scores[i] = semanticWeight * scores[i] + (1 - semanticWeight) * (lexical!.get(i) ?? 0)
-                }
-                hits.hybrid = topMatches(this.entries, scores.entries(), topK, minScore)
-            }
+            hits.hybrid = this.hybridMatches(hits, scores, lexical, ranking)
         }
         return hits
     }
 
-    private replace(entries: Entry<T>[], keywords: KeywordIndex, schema?: Schema<T>, stats: IndexStats = { encoded: 0, reused: 0 }, restored = false) {
+    private hybridMatches(hits: SearchComparison<T>, scores: Float64Array, lexical: Map<number, number> | undefined, ranking: ReturnType<typeof validateRanking>) {
+        const { semanticWeight, topK, minScore } = ranking
+        if (semanticWeight === 0) {
+            return hits.keyword
+        }
+        if (semanticWeight === 1) {
+            return hits.semantic
+        }
+        // Fuse before truncation: a winner may be below topK in both individual rankings.
+        for (let i = 0; i < scores.length; i++) {
+            scores[i] = semanticWeight * scores[i] + (1 - semanticWeight) * (lexical?.get(i) ?? 0)
+        }
+        return topMatches(this.entries, scores.entries(), topK, minScore)
+    }
+
+    private replace(entries: Entry<T>[], keywords: KeywordIndex, schema?: Schema<T>, stats = emptyStats, restored = false) {
         const old = this.snapshot
         this.entries = entries
         this.keywords = keywords

@@ -82,7 +82,8 @@ export const topMatches = <T>(entries: readonly Row<T>[], scores: Iterable<[numb
             cutoff = ranked[topK - 1].score
         }
     }
-    return ranked.sort(order).slice(0, topK).map(({ position, score }) => {
+    ranked.sort(order)
+    return ranked.slice(0, topK).map(({ position, score }) => {
         const { id, item } = entries[position]
         return { id, item, score }
     })

@@ -4,7 +4,7 @@ const collection = 'snapshots'
 const open = () => new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(databaseName, 1)
     request.onupgradeneeded = () => request.result.createObjectStore(collection)
-    request.onerror = () => reject(request.error)
+    request.onerror = () => reject(new Error('Cannot open the local search cache', { cause: request.error }))
     request.onblocked = () => {
         request.onsuccess = () => request.result.close()
         reject(new Error('Cannot open the local search cache'))

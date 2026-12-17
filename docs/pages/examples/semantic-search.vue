@@ -85,6 +85,20 @@ const selectData = (data: SearchRow[], name = '') => {
     fields.value = columns.value.filter(field => field !== id.value).slice(0, 2)
     query.value = name ? '' : sample.queries[0].text
 }
+const openSnapshot = async (file: File, current: number) => {
+    if (!file.name.toLowerCase().endsWith('.vvai') || file.size > 2 * maxFileSize) {
+        throw new TypeError('Choose a .vvai index up to 2 MiB.')
+    }
+    const bytes = await file.arrayBuffer()
+    if (current !== readId) {
+        return
+    }
+    const start = performance.now()
+    const count = await importIndex(bytes, rows.value, { id: id.value, fields: fields.value })
+    if (count && current === readId) {
+        indexTime.value = performance.now() - start
+    }
+}
 const openFile = async (event: Event) => {
     const input = event.target as HTMLInputElement
     const file = input.files?.[0]
@@ -98,14 +112,7 @@ const openFile = async (event: Event) => {
     const config = { id: id.value, fields: fields.value }
     try {
         if (input === indexInput.value) {
-            if (!file.name.toLowerCase().endsWith('.vvai') || file.size > 2 * maxFileSize) {
-                throw new TypeError('Choose a .vvai index up to 2 MiB.')
-            }
-            const bytes = await file.arrayBuffer()
-            const start = performance.now()
-            if (current === readId && await importIndex(bytes, rows.value, config)) {
-                indexTime.value = performance.now() - start
-            }
+            await openSnapshot(file, current)
             return
         }
         if (file.size > maxFileSize || !/\.(?:json|csv)$/i.test(file.name)) {

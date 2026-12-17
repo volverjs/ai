@@ -14,7 +14,7 @@ export class InvalidIndexError extends Error {}
 const digest = async (data: Uint8Array<ArrayBuffer>) => new Uint8Array(await crypto.subtle.digest('SHA-256', data))
 const hash = (value: string) => digest(encoder.encode(value))
 const matches = (bytes: Uint8Array, offset: number, expected: Uint8Array) => expected.every((byte, i) => bytes[offset + i] === byte)
-const key = (bytes: Uint8Array) => String.fromCharCode(...bytes)
+const key = (bytes: Uint8Array) => String.fromCodePoint(...bytes)
 
 const rowHashes = async (rows: readonly Row[], signal: AbortSignal) => {
     const hashes: Uint8Array[] = []

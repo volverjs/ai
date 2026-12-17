@@ -12,22 +12,27 @@ export class KeywordIndex {
         this.postings = new Map(previous?.postings)
         rows.forEach(({ id, text }, position) => this.rows.set(id, { text, position }))
         if (previous) {
-            for (const [id, { text }] of previous.rows) {
-                if (this.rows.get(id)?.text !== text) {
-                    for (const term of terms(text)) {
-                        const list = this.edit(term, previous)
-                        list.delete(id)
-                        if (!list.size) {
-                            this.postings.delete(term)
-                        }
-                    }
-                }
-            }
+            this.removeStale(previous)
         }
         for (const { id, text } of rows) {
             if (previous?.rows.get(id)?.text !== text) {
                 for (const term of terms(text)) {
                     this.edit(term, previous).add(id)
+                }
+            }
+        }
+    }
+
+    private removeStale(previous: KeywordIndex) {
+        for (const [id, { text }] of previous.rows) {
+            if (this.rows.get(id)?.text === text) {
+                continue
+            }
+            for (const term of terms(text)) {
+                const list = this.edit(term, previous)
+                list.delete(id)
+                if (!list.size) {
+                    this.postings.delete(term)
                 }
             }
         }
