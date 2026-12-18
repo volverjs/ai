@@ -29,7 +29,10 @@ const isIdentifier = (value: string) => {
 }
 
 // Percent-encoded URL paths such as %20file are not printf fields.
-const formats = (message: string) => message.replace(url, ' ').replace(domainPath, ' ').match(printf) ?? []
+const formats = (message: string) => {
+    const text = message.replace(url, ' ').replace(domainPath, ' ')
+    return Array.from(text.matchAll(printf), match => match[0])
+}
 
 const addressLength = (value: string) => {
     // An ASCII host can be followed by unspaced prose. Never split inside the URL path.

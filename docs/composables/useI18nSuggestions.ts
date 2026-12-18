@@ -111,13 +111,13 @@ export const useI18nSuggestions = () => {
                 }
                 message.value = `Suggesting ${index + 1} of ${pending.length}: ${row.label}`
                 const draft = await suggestMessage(row.source, translate, signal)
-                if (!signal.aborted && eligible(row)) {
+                signal.throwIfAborted()
+                if (eligible(row)) {
                     editMessage(row, draft)
                 }
             }
-            if (!signal.aborted) {
-                message.value = 'Suggestions are drafts. Review each change before exporting.'
-            }
+            signal.throwIfAborted()
+            message.value = 'Suggestions are drafts. Review each change before exporting.'
         }
         catch (error) {
             if (!signal.aborted) {
