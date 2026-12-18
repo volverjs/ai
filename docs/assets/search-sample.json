@@ -14,13 +14,7 @@
         { "id": "damage", "title": "Report a damaged item", "description": "Send us photos of the broken product and the packaging so we can arrange a replacement." }
     ],
     "queries": [
-        { "language": "en", "text": "How do I get my money back?", "expected": "refund" },
-        { "language": "it", "text": "Dove si trova il mio pacco?", "expected": "delivery" },
-        { "language": "en", "text": "I forgot my password", "expected": "password" },
-        { "language": "it", "text": "Mi serve la fattura per la mia azienda", "expected": "invoice" },
-        { "language": "en", "text": "Stop my monthly subscription", "expected": "cancel" },
-        { "language": "it", "text": "Le scarpe sono troppo piccole", "expected": "size" },
-        { "language": "en", "text": "Why was my credit card declined?", "expected": "card" },
-        { "language": "it", "text": "Il negozio è aperto la domenica?", "expected": "hours" }
+        "How do I get my money back?",
+        "Dove si trova il mio pacco?"
     ]
 }
