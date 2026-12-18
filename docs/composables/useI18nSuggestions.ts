@@ -50,9 +50,14 @@ export const useI18nSuggestions = () => {
         native.value = 'checking'
         try {
             const info = await getTranslationCapabilities({ ...languages, provider: 'native' })
-            if (pair === languages) {
-                native.value = info.provider ? info.download === 'browser' ? 'download' : 'ready' : 'unavailable'
+            if (pair !== languages) {
+                return
             }
+            if (!info.provider) {
+                native.value = 'unavailable'
+                return
+            }
+            native.value = info.download === 'browser' ? 'download' : 'ready'
         }
         catch {
             if (pair === languages) {
@@ -61,21 +66,9 @@ export const useI18nSuggestions = () => {
         }
     }
 
-    const eligible = (row: LocaleRow) => editable(row) && !changed(row) && canSuggest(row.source)
-    const suggest = async (rows: LocaleRow[]) => {
-        if (!pair || busy.value || !canTranslate.value) {
-            return
-        }
-        const pending = rows.filter(eligible)
-        if (!pending.length) {
-            return
-        }
-        const controller = new AbortController()
-        const { signal } = controller
-        current.value = controller
+    const createBatchTranslator = (languages: TranslationPair, signal: AbortSignal) => {
         const cache = new Map<string, string>()
-        const languages = pair
-        const translate = async (text: string) => {
+        return async (text: string) => {
             signal.throwIfAborted()
             const previous = cache.get(text)
             if (previous !== undefined) {
@@ -95,6 +88,21 @@ export const useI18nSuggestions = () => {
             cache.set(text, output)
             return output
         }
+    }
+
+    const eligible = (row: LocaleRow) => editable(row) && !changed(row) && canSuggest(row.source)
+    const suggest = async (rows: LocaleRow[]) => {
+        if (!pair || busy.value || !canTranslate.value) {
+            return
+        }
+        const pending = rows.filter(eligible)
+        if (!pending.length) {
+            return
+        }
+        const controller = new AbortController()
+        const { signal } = controller
+        const translate = createBatchTranslator(pair, signal)
+        current.value = controller
         try {
             for (const [index, row] of pending.entries()) {
                 signal.throwIfAborted()

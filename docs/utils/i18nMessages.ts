@@ -10,7 +10,8 @@ const parser = createParser({
 const textNode = 3
 const literalNode = 9
 const markup = /<\/?[a-z][^<>]*>/gi
-const printf = /%(?:\d+\$)?[-+#]*(?:\d+|\*)?(?:\.(?:\d+|\*))?[sdifuoxXeEgGc]|%%|%(?=\{)/g
+const printfSize = String.raw`(?:\d+|\*)`
+const printf = new RegExp(String.raw`%(?:\d+\$)?[-+#]*${printfSize}?(?:\.${printfSize})?[sdifuoxXeEgGc]|%%|%(?=\{)`, 'g')
 
 const email = /(?<![\p{L}\p{N}._%+'\u{FFFC}-])[\p{L}\p{N}._%+'\u{FFFC}-]+@+[\p{L}\p{N}\u{FFFC}-]+(?:\.[\p{L}\p{N}\u{FFFC}-]+)*/gu
 const url = /\b(?:(?:https?|ftp):\/\/|www\.|mailto:|tel:)[^\s<>"`]+/gi
@@ -27,14 +28,8 @@ const isIdentifier = (value: string) => {
     return /\p{N}/u.test(value) || (value.includes('.') && !/^(?:\p{L}\.)+\p{L}$/u.test(value))
 }
 
-const formats = (message: string) => {
-    // Percent-encoded URL paths such as %20file are not printf fields.
-    const fields = message.replace(url, ' ').replace(domainPath, ' ').match(printf) ?? []
-    if (fields.every(field => /^%\d+\$/.test(field) || field === '%%')) {
-        fields.sort()
-    }
-    return fields
-}
+// Percent-encoded URL paths such as %20file are not printf fields.
+const formats = (message: string) => message.replace(url, ' ').replace(domainPath, ' ').match(printf) ?? []
 
 const addressLength = (value: string) => {
     // An ASCII host can be followed by unspaced prose. Never split inside the URL path.
@@ -72,7 +67,7 @@ const protectValues = (branch: string, mask: string) => {
         .replace(email, protectAddress)
         .replace(domainPath, protectAddress)
         .replace(identifier, (value, index) => isIdentifier(value) ? protect(value, index) : value)
-    return { remaining, values: values.sort() }
+    return { remaining, values }
 }
 
 const analyze = (message: string) => {
@@ -92,7 +87,7 @@ const analyze = (message: string) => {
             if (item.type === textNode) {
                 return raw.replace(/\\[{}@|\\]/g, (escape) => {
                     protectedItems.push(escape)
-                    return escape === '\\@' ? '@@' : '\u{FFFC}\u{FFFC}'
+                    return escape[1] === '@' ? '@@' : '\u{FFFC}\u{FFFC}'
                 })
             }
             protectedItems.push(raw)
@@ -104,12 +99,36 @@ const analyze = (message: string) => {
             const offset = start + line.index
             spans.push({ start: offset, end: offset + line[0].length })
         }
-        return { tokens: protectedItems.sort(), values, formats: formats(branch), tags: branch.match(markup) ?? [] }
+        return { tokens: protectedItems, values, formats: formats(branch), tags: branch.match(markup) ?? [] }
     })
     return { spans, tokens }
 }
 
 const same = (left: string[], right: string[]) => left.length === right.length && left.every((item, index) => item === right[index])
+
+// Locale collation can equate distinct strings. Reordering must preserve exact values and counts.
+const sameMembers = (left: string[], right: string[]) => {
+    if (left.length < 2 || left.length !== right.length) {
+        return same(left, right)
+    }
+    const counts = new Map<string, number>()
+    for (const item of left) {
+        counts.set(item, (counts.get(item) ?? 0) + 1)
+    }
+    for (const item of right) {
+        const count = counts.get(item)
+        if (!count) {
+            return false
+        }
+        counts.set(item, count - 1)
+    }
+    return true
+}
+
+const sameFormats = (left: string[], right: string[]) => {
+    const numbered = left.every(field => /^%\d+\$/.test(field) || field === '%%')
+    return numbered ? sameMembers(left, right) : same(left, right)
+}
 
 export const messageIssue = (source: string, value: string) => {
     if (!value.trim()) {
@@ -124,13 +143,13 @@ export const messageIssue = (source: string, value: string) => {
         for (const [index, form] of original.tokens.entries()) {
             const where = original.tokens.length > 1 ? ` in form ${index + 1}` : ''
             const candidate = draft.tokens[index]
-            if (!same(form.values, candidate.values)) {
+            if (!sameMembers(form.values, candidate.values)) {
                 return `Keep the same email addresses, URLs, code and identifiers${where}.`
             }
-            if (!same(form.formats, candidate.formats)) {
-                return `Keep the same printf fields in the same order${where}.`
+            if (!sameFormats(form.formats, candidate.formats)) {
+                return `Keep the same printf fields and preserve the order of unnumbered arguments${where}.`
             }
-            if (!same(form.tokens, candidate.tokens) || !same(form.tags, candidate.tags)) {
+            if (!sameMembers(form.tokens, candidate.tokens) || !same(form.tags, candidate.tags)) {
                 return `Keep the same placeholders, links, literals and tags${where}.`
             }
         }

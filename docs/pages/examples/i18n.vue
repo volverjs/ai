@@ -55,10 +55,15 @@ const filters = computed(() => [
         label: `${name} (${rows.value.filter(row => row.status === value).length})`,
     })),
 ])
+const filteredRows = computed(() => {
+    if (filter.value === 'draft') {
+        return drafts.value
+    }
+    return filter.value === 'approved' ? approved.value : rows.value
+})
 const matches = computed(() => {
     const query = search.value?.trim().toLowerCase()
-    const list = filter.value === 'draft' ? drafts.value : filter.value === 'approved' ? approved.value : rows.value
-    return list.filter(row => (!Object.hasOwn(labels, filter.value) || row.status === filter.value)
+    return filteredRows.value.filter(row => (!Object.hasOwn(labels, filter.value) || row.status === filter.value)
         && (!query || [row.label, row.source, row.original].some(text => text?.toLowerCase().includes(query))))
 })
 const pages = computed(() => Math.max(1, Math.ceil(matches.value.length / pageSize)))
@@ -323,7 +328,15 @@ const copy = async () => {
                     <p v-if="exportError" role="alert" class="text-danger-readable">
                         {{ exportError }}
                     </p>
-                    <pre v-if="preview" class="locale-playground__preview bg-surface p-md text-14 font-mono" tabindex="0">{{ preview }}</pre>
+                    <textarea
+                        v-if="preview"
+                        name="export-preview"
+                        aria-label="Export preview"
+                        class="locale-playground__preview w-full bg-surface p-md text-14 font-mono"
+                        rows="10"
+                        readonly
+                        :value="preview"
+                    />
                 </section>
             </template>
         </div>

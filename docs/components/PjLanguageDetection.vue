@@ -29,8 +29,8 @@ onMounted(async () => {
 
 const reset = () => {
     revision++
-    browser.reset()
-    local.reset()
+    void browser.reset()
+    void local.reset()
     busy.value = false
     suggestion.value = undefined
     message.value = ''

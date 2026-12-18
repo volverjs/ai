@@ -248,10 +248,22 @@ describe('vue I18n message safety', () => {
         expect(messageIssue(`Write to o'connor{'@'}example.org`, `Write to d'connor{'@'}example.org`)).not.toBe('')
     })
 
+    it('compares exact token counts even when Unicode values collate equally', () => {
+        const composed = '`café`'
+        const decomposed = '`café`'
+        const source = `${composed} ${decomposed} ${composed}`
+        expect(messageIssue(source, `${decomposed} ${composed} ${composed}`)).toBe('')
+        expect(messageIssue(source, `${decomposed} ${composed} ${decomposed}`)).toContain('code')
+        expect(messageIssue('{a} {b} {a}', '{b} {a} {b}')).toContain('placeholders')
+    })
+
     it('allows only explicitly numbered printf arguments to be reordered', () => {
         expect(messageIssue('%1$s sent %2$s', '%2$s wurde von %1$s gesendet')).toBe('')
         expect(messageIssue('%1$s sent %2$s', '%1$s wurde von %1$s gesendet')).not.toBe('')
         expect(messageIssue('%s sent %d', '%d von %s')).not.toBe('')
+        expect(messageIssue('%2$+#08.3f %1$s %%', '%% %1$s %2$+#08.3f')).toBe('')
+        expect(messageIssue('%2$+#08.3f %1$s %%', '%% %1$s %2$+#08.2f')).not.toBe('')
+        expect(messageIssue('%*.*f %s', '%s %*.*f')).not.toBe('')
     })
 
     it('validates placeholder multiplicity per form while allowing reorder within a branch', () => {

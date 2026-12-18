@@ -23,7 +23,10 @@ const pathLabel = (path: Path) => path.map((key, index) => {
     if (typeof key === 'number') {
         return `[${key}]`
     }
-    return /^[\w-]+$/.test(key) ? `${index ? '.' : ''}${key}` : `[${JSON.stringify(key)}]`
+    if (!/^[\w-]+$/.test(key)) {
+        return `[${JSON.stringify(key)}]`
+    }
+    return index ? `.${key}` : key
 }).join('')
 
 const checkNode = (node: unknown) => {
@@ -31,6 +34,20 @@ const checkNode = (node: unknown) => {
         throw new TypeError('Use plain locale data without aliases, anchors or tags.')
     }
 }
+
+const localeKey = (node: unknown) => {
+    checkNode(node)
+    if (!isScalar(node) || typeof node.value !== 'string' || !node.value) {
+        throw new TypeError('Use non-empty string keys. Quote numeric and boolean keys in YAML.')
+    }
+    if (['__proto__', 'constructor', 'prototype', '<<'].includes(node.value)) {
+        throw new TypeError('Reserved or merge keys are not supported.')
+    }
+    return node.value
+}
+
+const isMetadata = (value: unknown) => value === null || typeof value === 'boolean'
+    || (typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER)
 
 const maxLocaleNodes = 3000
 
@@ -49,15 +66,7 @@ const collect = (node: unknown, path: Path, entries: Map<string, Entry>, maxNode
     if (isMap(node)) {
         entries.set(id, { path, kind: 'map' })
         for (const pair of node.items) {
-            checkNode(pair.key)
-            if (!isScalar(pair.key) || typeof pair.key.value !== 'string' || !pair.key.value) {
-                throw new TypeError('Use non-empty string keys. Quote numeric and boolean keys in YAML.')
-            }
-            const key = pair.key.value
-            if (['__proto__', 'constructor', 'prototype', '<<'].includes(key)) {
-                throw new TypeError('Reserved or merge keys are not supported.')
-            }
-            collect(pair.value, [...path, key], entries, maxNodes)
+            collect(pair.value, [...path, localeKey(pair.key)], entries, maxNodes)
         }
     }
     else if (isSeq(node)) {
@@ -67,11 +76,11 @@ const collect = (node: unknown, path: Path, entries: Map<string, Entry>, maxNode
     else if (isScalar(node) && typeof node.value === 'string') {
         entries.set(id, { path, kind: 'message', value: node.value })
     }
-    else {
-        if (!isScalar(node) || (node.value !== null && typeof node.value !== 'boolean' && !(typeof node.value === 'number' && Number.isFinite(node.value) && Math.abs(node.value) <= Number.MAX_SAFE_INTEGER))) {
-            throw new TypeError('Unsupported scalar. Quote non-standard values and large numbers.')
-        }
+    else if (isScalar(node) && isMetadata(node.value)) {
         entries.set(id, { path, kind: 'metadata' })
+    }
+    else {
+        throw new TypeError('Unsupported scalar. Quote non-standard values and large numbers.')
     }
 }
 
@@ -98,7 +107,7 @@ export const parseLocale = (text: string, format: LocaleFormat) => {
     if (new TextEncoder().encode(text).length > maxLocaleBytes) {
         throw new RangeError('Each file must be at most 256 KiB.')
     }
-    const input = text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text
+    const input = text.codePointAt(0) === 0xFEFF ? text.slice(1) : text
     return readMapping(input, format, maxLocaleNodes)
 }
 
@@ -118,7 +127,8 @@ const statusFor = (source: string, original?: string): LocaleRow['status'] => {
 const hasConflict = (path: Path, target: Map<string, Entry>) => {
     for (let i = 1; i <= path.length; i++) {
         const entry = target.get(JSON.stringify(path.slice(0, i)))
-        const expected = i === path.length ? 'message' : typeof path[i] === 'number' ? 'array' : 'map'
+        const container = typeof path[i] === 'number' ? 'array' : 'map'
+        const expected = i === path.length ? 'message' : container
         if (entry && entry.kind !== expected) {
             return true
         }
