@@ -13,11 +13,16 @@ let queue = Promise.resolve()
 
 const reportError = (cause: unknown, key?: string) => {
     // Runtime exceptions may carry a non-cloneable cause. A failed postMessage would strand the queue.
-    const error: Error = cause instanceof DOMException
-        ? new DOMException(cause.message, cause.name)
-        : new Error(cause instanceof Error ? cause.message : 'Transcription failed')
-    if (cause instanceof Error && !(cause instanceof DOMException)) {
+    let error: Error
+    if (cause instanceof DOMException) {
+        error = new DOMException(cause.message, cause.name)
+    }
+    else if (cause instanceof Error) {
+        error = new Error(cause.message)
         error.name = cause.name
+    }
+    else {
+        error = new Error('Transcription failed')
     }
     postMessage({ status: WorkerStatus.Error, key, error })
 }

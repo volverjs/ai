@@ -48,6 +48,22 @@ it('pins Whisper, uses timed overlapping chunks and bounds incomplete or overlap
     }
 })
 
+it('maps canonical Javanese and Filipino tags to the pinned Whisper tokens', async () => {
+    const recognize = vi.fn().mockResolvedValue(example)
+    runtime.pipeline.mockReset().mockResolvedValue(recognize)
+    const speech = new Transcription({ model })
+    try {
+        for (const [language, token] of [['jv-ID', 'jw'], ['fil-PH', 'tl']]) {
+            const { output } = await speech.transcribe(pcm, { language })
+            expect(recognize).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ language: token }))
+            expect(output.language).toBe(token)
+        }
+    }
+    finally {
+        speech.terminate()
+    }
+})
+
 it('does not lose the next transcription when a runtime error has a non-cloneable cause', async () => {
     const failure = new RangeError('inference failed', { cause: { retry: () => true } })
     const recognize = vi.fn().mockRejectedValueOnce(failure).mockResolvedValue(example)

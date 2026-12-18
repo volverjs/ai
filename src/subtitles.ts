@@ -25,7 +25,8 @@ export const formatTranscript = (transcript: Transcript, format: TranscriptForma
         previous = end
         const text = segment.text.trim().replace(/\s+/gu, ' ').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
         const timing = `${timestamp(start, format)} --> ${timestamp(end, format)}`
-        return `${format === 'srt' ? `${index + 1}\n` : ''}${timing}\n${text}\n`
+        const number = format === 'srt' ? `${index + 1}\n` : ''
+        return `${number}${timing}\n${text}\n`
     })
     return `${format === 'vtt' ? 'WEBVTT\n\n' : ''}${cues.join('\n')}`
 }
