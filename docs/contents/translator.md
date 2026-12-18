@@ -45,6 +45,82 @@ For an automatic session use `new Translator({ ...options, allowFallback: true }
 
 The native API requires a secure context and may need a user gesture for downloads. Use an explicit `native` session inside the gesture if the activation window is short. Native translation returns the final `output`; streaming `onUpdate` is specific to Transformers.js. Use `translator.provider` to inspect the engine and `terminate()` to release it.
 
+### Detect the source language
+
+Detection and translation are independent. `new LanguageDetector()` uses the browser API. `provider: 'local'` loads a dedicated worker with the extra-small [ELD](https://github.com/nitotm/efficient-language-detector-js) database (60 languages, Apache 2.0). The worker is bundled with the package, not fetched from a model hub. A browser may need to fetch the worker script from your application on first use.
+
+```typescript
+import { getLanguageDetectionCapabilities, LanguageDetector, resolveTranslationPair } from '@volverjs/ai'
+
+const detection = await getLanguageDetectionCapabilities({ provider: 'auto' })
+const detector = detection.provider && new LanguageDetector({ provider: detection.provider })
+
+async function suggestSource(text: string) {
+    if (!detector) {
+        return
+    }
+    await detector.init()
+    const { output } = await detector.detect(text)
+    return resolveTranslationPair(output, { to: 'it' })
+}
+```
+
+Show `detection.provider` and `detection.download` before calling `suggestSource` from a click. `browser` means a browser-managed download, `bundled` means the local JavaScript worker and `none` means the native detector is ready. `provider: null` means no detector was selected. A probe does not load either engine. `detect()` requires an explicit `init()` and accepts an `AbortSignal` in its second argument. Reuse the detector and call `detector.terminate()` when finished.
+
+To recheck at initialization, use `new LanguageDetector({ provider: 'auto', allowFallback: true })`. Only a missing or unavailable API allows the bundled fallback. Downloadable native detectors still use the browser. A known policy block, timeout, failure or cancellation never triggers a fallback. The translation provider and its `allowFallback` option remain independent.
+
+ELD examines the first 1,000 UTF-16 code units after leading whitespace and returns up to three candidates, or an empty array for unreliable text. Its `confidence` values are relative scores, not calibrated probabilities. `resolveTranslationPair` rejects a top score below 0.70, a lead below 0.05, an undetermined language or a conflicting pair. Pass `model` to check a fixed OPUS direction or get NLLB tokens. On a `RangeError`, ask for a manual source. Short or mixed texts may still be misidentified. For native translation, confirm the proposed pair before creating a translator in a separate user gesture.
+
+For an already approved model, pass an initialized detector instead of a source code. The translator borrows it for that call and checks the detected pair before initializing translation. It still translates the full original text.
+
+```typescript
+const translator = new Translator({ model: 'Xenova/opus-mt-en-it' })
+try {
+    if (detector?.ready) {
+        await translator.translate('Good morning, how are you?', { from: detector, to: 'it' })
+    }
+}
+finally {
+    translator.terminate()
+}
+```
+
+In Vue, create both composables in `setup`. Call `translateOnClick` only after the user approves both the detector and the English-to-Italian model. `job.result`, `job.error` and `job.cancel()` cover the translation request, including detection. An explicit source string skips detection. Native and automatic translators remain bound to the pair they were created for.
+
+```typescript
+import { useLanguageDetector, useTranslator } from '@volverjs/ai/vue'
+
+const languages = useLanguageDetector({ provider: 'local' })
+const translation = useTranslator({ model: 'Xenova/opus-mt-en-it' })
+const job = translation.translate(undefined, {
+    from: languages.detector,
+    to: 'it',
+    immediate: false
+})
+
+async function translateOnClick(text: string) {
+    await languages.init().promise
+    return job.execute(text)
+}
+```
+
+When `global: true`, only detectors with the same provider and fallback consent share a session. The last scope releases it. If you need to review the language first, use `languages.detect(text)` and confirm the proposed pair before calling `translate`.
+
+### Review Vue I18n files
+
+Open [Examples > i18n playground](./#/examples/i18n) to compare a source locale with a target locale. The example uses English YAML and Italian JSON. Choose **Clear both** to start from scratch. Paste or open one UTF-8 mapping per language (not a wrapper containing several locales). Select the formats independently, enter BCP 47 tags such as `en-GB` and `it`, then choose **Compare files**. Leave the target empty to create a new locale. Changing either input discards previous drafts and approvals.
+
+- Filter the original comparison by missing, identical, translated, mismatched and target-only messages. These labels describe the files, not translation quality. A draft or approval is tracked separately.
+- Edit a translation or request a suggestion. The first suggestion can download the selected engine's assets: about 129 MB plus WebAssembly for an English/Italian OPUS direction, or a browser-managed language pack when supported. No model is needed for comparison, manual edits or export. Only message text is translated, not file names or keys.
+- **Suggest all missing** fills eligible empty values throughout the catalog, not just the current page. Existing translations and drafts are not overwritten. Stop the batch to keep completed drafts. Use **Revert** to restore the original target value.
+- Choose **Approve** on each changed message. Editing it revokes approval. Preview or download **Approved changes only** for a nested patch, or **Updated target locale** to keep existing values, including target-only keys. Neither mode includes unapproved edits. Use the updated target for sparse array edits; the exporter refuses to invent earlier items.
+
+The playground checks Vue I18n placeholders, literal interpolations, escapes, linked messages and plural branches again on export. Each branch must retain its own tokens, including repetitions. The editor does not convert between different plural rules. HTML, printf formats and messages over 500 characters require manual translation. Numbered printf arguments may be reordered. Unnumbered fields must stay in order.
+
+The engine skips recognized email addresses such as `help{'@'}example.org`, URLs, inline code in backticks and identifiers such as `AX-204`, `USB_H42`, `account.settings`, `apiKey` and `--force`. Put spaces around addresses: an apostrophe in `o'connor{'@'}example.org` can be part of the mailbox. Use backticks to protect ambiguous identifiers, especially those beginning with a number. Check word order around placeholders, addresses and links before approving. Syntax checks cannot verify meaning or resolve linked keys.
+
+Each input file is limited to 256 KiB, 3,000 nodes and 24 levels. A merged or reformatted export can exceed the input limits. Split large catalogs before reopening them here. Encoded key paths can contain up to 1,024 characters. Messages longer than 4,096 characters cannot be reviewed. Use string keys and quote numeric-looking strings in YAML. Non-string metadata in the target is retained when merging. Duplicate keys, conflicting structures, YAML anchors, aliases, custom tags and unsafe keys cannot be used to overwrite data. YAML formatting may be normalized. JSON cannot retain comments. Keep a backup and run the exported messages in your application before replacing a locale.
+
 ### Choose a model
 
 Since 0.1.0, Transformers.js requires an explicit model. The former default [Xenova/nllb-200-distilled-600M](https://huggingface.co/Xenova/nllb-200-distilled-600M) is licensed under CC BY-NC 4.0 for non-commercial use. Its quantized encoder and decoder total about 895 MB. Let users decide when to start the download. The catalog uses WebAssembly for quantized translation.

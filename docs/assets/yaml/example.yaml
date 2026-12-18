@@ -1,11 +1,19 @@
-open: Open
-reset: Reset
-add: Add
-remove: Remove
-edit: Edit
-delete: Delete
-showResults: View results
-showDetails: Show details
-removeFilters: Remove filters
-orderAsc: Ascending order
-orderDesc: Descending order
+account:
+  greeting: Hello, {name}!
+  signOut: Sign out
+  welcome: Welcome back
+cart:
+  items: No items | One item | {count} items
+  subtotal: 'Subtotal: {0}'
+  checkout: Proceed to checkout
+navigation:
+  home: Home
+  back: 'Back to @:navigation.home'
+  steps:
+    - Delivery address
+    - Payment
+support:
+  email: "Contact us at help{'@'}example.org"
+  instructions: |-
+    Open your account settings.
+    Choose a new password.

@@ -1,0 +1,131 @@
+import type { TranslationPair } from '../../src'
+import type { LocaleRow } from '../utils/i18nCatalog'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { getTranslationCapabilities, Translator } from '../../src'
+import { changed, editable, editMessage } from '../utils/i18nCatalog'
+import { canSuggest, suggestMessage } from '../utils/i18nMessages'
+
+const opus = {
+    'en-it': 'Xenova/opus-mt-en-it',
+    'it-en': 'Xenova/opus-mt-it-en',
+} as const
+
+export const useI18nSuggestions = () => {
+    const model = ref<string>()
+    const native = ref<'ready' | 'download' | 'checking' | 'unavailable'>('unavailable')
+    const engine = ref<'opus' | 'native'>('opus')
+    const message = ref('')
+    const progress = ref<Record<string, number>>({})
+    const current = shallowRef<AbortController>()
+    const busy = computed(() => !!current.value)
+    const canTranslate = computed(() => engine.value === 'opus' ? !!model.value : ['ready', 'download'].includes(native.value))
+    let pair: TranslationPair | undefined
+    let translator: Translator | undefined
+
+    const release = () => {
+        const previous = current.value
+        current.value = undefined
+        previous?.abort()
+        translator?.terminate()
+        translator = undefined
+        progress.value = {}
+        message.value = ''
+    }
+    watch(engine, release, { flush: 'sync' })
+    const reset = () => {
+        release()
+        pair = undefined
+        model.value = undefined
+        native.value = 'unavailable'
+    }
+    onScopeDispose(reset)
+    const prepare = async (languages: TranslationPair) => {
+        reset()
+        pair = languages
+        const direction = `${new Intl.Locale(pair.from).language}-${new Intl.Locale(pair.to).language}`
+        if (typeof Worker !== 'undefined' && typeof WebAssembly !== 'undefined' && (direction === 'en-it' || direction === 'it-en')) {
+            model.value = opus[direction]
+        }
+        engine.value = model.value ? 'opus' : 'native'
+        native.value = 'checking'
+        try {
+            const info = await getTranslationCapabilities({ ...languages, provider: 'native' })
+            if (pair === languages) {
+                native.value = info.provider ? info.download === 'browser' ? 'download' : 'ready' : 'unavailable'
+            }
+        }
+        catch {
+            if (pair === languages) {
+                native.value = 'unavailable'
+            }
+        }
+    }
+
+    const eligible = (row: LocaleRow) => editable(row) && !changed(row) && canSuggest(row.source)
+    const suggest = async (rows: LocaleRow[]) => {
+        if (!pair || busy.value || !canTranslate.value) {
+            return
+        }
+        const pending = rows.filter(eligible)
+        if (!pending.length) {
+            return
+        }
+        const controller = new AbortController()
+        const { signal } = controller
+        current.value = controller
+        const cache = new Map<string, string>()
+        const languages = pair
+        const translate = async (text: string) => {
+            signal.throwIfAborted()
+            const previous = cache.get(text)
+            if (previous !== undefined) {
+                return previous
+            }
+            translator ??= new Translator(engine.value === 'native'
+                ? { ...languages, provider: 'native' }
+                : { ...languages, provider: 'transformers', model: model.value })
+            const { output } = await translator.translate(text, {
+                signal,
+                onProgress: (event) => {
+                    if (!signal.aborted) {
+                        progress.value[event.file] = event.progress
+                    }
+                },
+            })
+            cache.set(text, output)
+            return output
+        }
+        try {
+            for (const [index, row] of pending.entries()) {
+                signal.throwIfAborted()
+                if (!eligible(row)) {
+                    continue
+                }
+                message.value = `Suggesting ${index + 1} of ${pending.length}: ${row.label}`
+                const draft = await suggestMessage(row.source, translate, signal)
+                if (!signal.aborted && eligible(row)) {
+                    editMessage(row, draft)
+                }
+            }
+            if (!signal.aborted) {
+                message.value = 'Suggestions are drafts. Review each change before exporting.'
+            }
+        }
+        catch (error) {
+            if (!signal.aborted) {
+                message.value = error instanceof Error ? error.message : 'Could not suggest a translation.'
+            }
+        }
+        finally {
+            if (current.value === controller) {
+                current.value = undefined
+                progress.value = {}
+            }
+        }
+    }
+    const cancel = () => {
+        release()
+        message.value = 'Stopped. Completed drafts are still available for review.'
+    }
+    return { prepare, reset, suggest, cancel, eligible, busy, canTranslate, engine, native, model, message, progress }
+}

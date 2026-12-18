@@ -35,6 +35,11 @@ const mainMenu = [{
         isNew: false,
         isDraft: false,
     }, {
+        name: 'Audio transcription',
+        to: '/transcription',
+        isNew: true,
+        isDraft: false,
+    }, {
         name: 'Remove Background',
         to: '/remove-background',
         isNew: false,
@@ -51,6 +56,16 @@ const mainMenu = [{
         name: 'Translator',
         to: '/examples/translator',
         isNew: false,
+        isDraft: false,
+    }, {
+        name: 'i18n playground',
+        to: '/examples/i18n',
+        isNew: true,
+        isDraft: false,
+    }, {
+        name: 'Audio transcription',
+        to: '/examples/transcription',
+        isNew: true,
         isDraft: false,
     }, {
         name: 'Remove Background',
@@ -80,7 +95,7 @@ const packageVersion = __PACKAGE_VERSION__
                 type="button"
                 class="mr-sm md:none"
                 title="Toggle menu"
-                icon="akar-icons:three-line-horizontal"
+                icon="menu"
                 @click.stop="toggleAside()"
             />
             <RouterLink
@@ -107,13 +122,7 @@ const packageVersion = __PACKAGE_VERSION__
                     :title="isThemeDark ? 'Light mode' : 'Dark mode'"
                     @click.stop="toggleDark()"
                 >
-                    <VvIcon
-                        :name="
-                            isThemeDark
-                                ? 'akar-icons:sun'
-                                : 'akar-icons:moon-fill'
-                        "
-                    />
+                    <VvIcon :name="isThemeDark ? 'sun' : 'light-off'" />
                 </button>
                 <a
                     href="https://github.com/volverjs/ai"
@@ -122,7 +131,7 @@ const packageVersion = __PACKAGE_VERSION__
                     class="vv-button vv-button--action-quiet"
                     title="GitHub"
                 >
-                    <VvIcon name="akar-icons:github-fill" />
+                    <VvIcon name="external-link" />
                 </a>
             </div>
         </nav>

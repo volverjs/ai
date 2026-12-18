@@ -218,3 +218,11 @@ https://github.com/xenova/transformers.js
 ## Papa Parse
 
 The documentation playground uses [Papa Parse](https://github.com/mholt/PapaParse) to read CSV files locally. The [MIT license](public/licenses/papaparse.txt) is included in the published site.
+
+## Vue I18n and YAML
+
+The i18n playground parses Vue messages with [@intlify/message-compiler and @intlify/shared](https://github.com/intlify/vue-i18n) ([MIT license](public/licenses/intlify.txt)). It reads and writes locale documents with [yaml](https://github.com/eemeli/yaml) ([ISC license](public/licenses/yaml.txt)).
+
+## Efficient Language Detector
+
+The optional local language detection worker bundles the extra-small database and code from [ELD](https://github.com/nitotm/efficient-language-detector-js) 2.1.1. Copyright 2023 and 2025 Nito T.M. The [Apache 2.0 license](public/licenses/eld.txt) is included in the package and documentation site.
