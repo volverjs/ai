@@ -4,7 +4,9 @@
 
 The benchmark uses a single shared index of `title` and `description`, keyed by `id`. MiniLM L12 multilingual runs quantized (q8), with mean pooling, L2 normalization, 384 dimensions and batches of eight. Each benchmark size is indexed from scratch. Model loading is measured separately. Index time includes projection, document encoding, vector normalization and the inverted term index. There is no persistent index in the three main runs.
 
-The 20 labeled queries target 12 [support articles](../docs/assets/search-sample.json) and 20 [catalog records](../docs/assets/search-catalog.json): eight Italian and English support questions, four codes, four names and four mixed queries. There is one expected record per query. [The generator](searchBenchmark.mjs) adds deterministic synthetic products with similar names, unique codes and short Italian or English descriptions, then shuffles all records. Every row is embedded. The larger sizes contain the smaller corpus, but not in the same order. No user data is required.
+The 20 labeled queries target 12 [support articles](fixtures/search-sample.json) and 20 [catalog records](fixtures/search-catalog.json): eight Italian and English support questions, four codes, four names and four mixed queries. There is one expected record per query. Both the Node and browser benchmarks use the original 0.2.0 fixtures. Product pairs deliberately share descriptions to test exact code matching. The documentation playground uses separate data.
+
+[The generator](searchBenchmark.mjs) adds deterministic synthetic products with similar names, unique codes and short Italian or English descriptions, then shuffles all records. Every row is embedded. The larger sizes contain the smaller corpus, but not in the same order. No user data is required.
 
 - **Keyword** counts whole query terms with IDF weights, including compound identifiers. Case and Latin accents are ignored. Missing terms count in the denominator. The query requires no model inference.
 - **Semantic** uses cosine similarity only. This remains the library default.
@@ -100,8 +102,8 @@ To generate the same fixture, run the following from the repository root with an
 ```bash
 node --input-type=module <<'JS'
 import { writeFileSync } from 'node:fs'
-import support from './docs/assets/search-sample.json' with { type: 'json' }
-import catalog from './docs/assets/search-catalog.json' with { type: 'json' }
+import support from './test/fixtures/search-sample.json' with { type: 'json' }
+import catalog from './test/fixtures/search-catalog.json' with { type: 'json' }
 import { corpus } from './test/searchBenchmark.mjs'
 const { items } = corpus(support, catalog, 10000)
 const save = name => writeFileSync(`./out/${name}.json`, JSON.stringify(items), { flag: 'wx' })

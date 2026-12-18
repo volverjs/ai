@@ -1,5 +1,7 @@
 export * from './useEmbedding'
+export * from './useLanguageDetector'
 export * from './useRemoveBackground'
 export * from './useSemanticCombobox'
 export * from './useSemanticSearch'
+export * from './useTranscription'
 export * from './useTranslator'

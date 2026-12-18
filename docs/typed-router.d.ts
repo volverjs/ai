@@ -38,6 +38,13 @@ declare module 'vue-router/auto-routes' {
       { name: ParamValue<false> },
       | never
     >,
+    '/examples/i18n': RouteRecordInfo<
+      '/examples/i18n',
+      '/examples/i18n',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
     '/examples/remove-background': RouteRecordInfo<
       '/examples/remove-background',
       '/examples/remove-background',
@@ -48,6 +55,13 @@ declare module 'vue-router/auto-routes' {
     '/examples/semantic-search': RouteRecordInfo<
       '/examples/semantic-search',
       '/examples/semantic-search',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
+    '/examples/transcription': RouteRecordInfo<
+      '/examples/transcription',
+      '/examples/transcription',
       Record<never, never>,
       Record<never, never>,
       | never
@@ -80,6 +94,14 @@ declare module 'vue-router/auto-routes' {
       pathParamNames:
         | 'name'
     }
+    'docs/pages/examples/i18n.vue': {
+      routes:
+        | '/examples/i18n'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
     'docs/pages/examples/remove-background.vue': {
       routes:
         | '/examples/remove-background'
@@ -91,6 +113,14 @@ declare module 'vue-router/auto-routes' {
     'docs/pages/examples/semantic-search.vue': {
       routes:
         | '/examples/semantic-search'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'docs/pages/examples/transcription.vue': {
+      routes:
+        | '/examples/transcription'
       views:
         | never
       pathParamNames:

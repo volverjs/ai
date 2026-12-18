@@ -13,6 +13,11 @@ export class WorkerProxy<T = string> {
     private readonly _pending = new Set<(event: WorkerOutputEvent<T>) => void>()
 
     private _worker?: Worker
+    private readonly _lifetime = new AbortController()
+
+    protected lifetimeSignal(caller?: AbortSignal) {
+        return caller ? AbortSignal.any([caller, this._lifetime.signal]) : this._lifetime.signal
+    }
 
     constructor(worker?: Worker) {
         if (worker) {
@@ -240,6 +245,8 @@ export class WorkerProxy<T = string> {
             return
         }
         this._state = 'closed'
+        // Decoding and source detection can be pending before a worker request has a key.
+        this._lifetime.abort(error)
         this.detachWorker()
         this._dispatch({ status: WorkerStatus.Error, error })
         this._callbacks.clear()

@@ -3,7 +3,7 @@ index: 0
 hero: true
 section: Get Started
 title: Setup
-description: 'Search local records, generate embeddings, translate text and remove image backgrounds in the browser with TypeScript or Vue 3.'
+description: 'Detect languages, translate text, transcribe audio, search local records, generate embeddings and remove image backgrounds in the browser with TypeScript or Vue 3.'
 ---
 
 ### Install
@@ -48,7 +48,9 @@ Pass `model` to `Translator` and `useTranslator` when using Transformers.js. `Xe
 
 ### Model initialization
 
-For Transformers.js, the first call to `init()`, `translate()`, `predict()` or `embed()` loads the model from the browser cache or [Hugging Face Hub](https://huggingface.co/docs/hub/index). Check the model license and ask before starting a large download. Concurrent calls on one instance share initialization.
+For Transformers.js, the first call to `init()`, `translate()`, `predict()`, `embed()` or `transcribe()` loads the model from the browser cache or [Hugging Face Hub](https://huggingface.co/docs/hub/index). Check the model license and ask before starting a large download. Concurrent calls on one instance share initialization.
+
+[Language detection](./#/translator) requires an explicit `init()` before `detect()`. [Recording audio](./#/transcription) requires microphone permission but does not load Whisper. You can compare [Vue I18n files](./#/examples/i18n) without a model.
 
 For [semantic search](./#/semantic-search), a new collection needs document embeddings. You can instead import a matching precompiled index and start with keyword queries without loading the model. Enable semantic or hybrid queries when the user opts in.
 

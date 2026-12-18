@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest'
+import catalog from '../docs/assets/search-catalog.json'
+import sample from '../docs/assets/search-sample.json'
 import { fieldValues, parseSearchData } from '../docs/utils/searchData'
 
 describe('local search data', () => {
+    it('keeps demo products distinguishable even without their model codes', () => {
+        const rows = [...sample.items, ...catalog.items]
+        expect(new Set(rows.map(row => row.id)).size).toBe(rows.length)
+        const names = catalog.items.map(item => item.title.replace(/^[A-Z]+[-/_]\d+ /, ''))
+        expect(new Set(names).size).toBe(catalog.items.length)
+        expect(new Set(catalog.items.map(item => item.description)).size).toBe(catalog.items.length)
+    })
+
     it('handles a BOM, semicolons, quotes, embedded line breaks and string IDs', () => {
         const data = parseSearchData('﻿id;title\r\n001;"A; B"\r\n002;"two\r\nlines"', 'csv')
         expect(data).toEqual([{ id: '001', title: 'A; B' }, { id: '002', title: 'two\r\nlines' }])

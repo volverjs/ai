@@ -23,6 +23,14 @@ export const models = {
         dtype: 'q8',
         devices: ['wasm'],
     },
+    'Xenova/whisper-tiny': {
+        task: 'automatic-speech-recognition',
+        revision: '5332fcc35e32a33b86612b9a57a89be7906102b1',
+        license: 'Apache-2.0',
+        weightsBytes: 40852675,
+        dtype: 'q8',
+        devices: ['wasm'],
+    },
     'Xenova/paraphrase-multilingual-MiniLM-L12-v2': {
         task: 'embedding',
         revision: '2c4055b12046f11709e9df2c122e59ffbdc2f900',
@@ -76,6 +84,8 @@ type ModelsFor<Task extends (typeof models)[ModelId]['task']> = { [K in ModelId]
 export type ImageModel = ModelsFor<'background-removal'>
 export type EmbeddingModel = ModelsFor<'embedding'>
 export type EmbeddingOptions = RuntimeOptions & { model: EmbeddingModel }
+export type TranscriptionModel = ModelsFor<'automatic-speech-recognition'>
+export type TranscriptionOptions = RuntimeOptions & { model: TranscriptionModel }
 export type Device = 'wasm' | 'webgpu'
 export type RuntimeOptions = {
     device?: Device | 'auto'

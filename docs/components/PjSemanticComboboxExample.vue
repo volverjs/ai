@@ -68,3 +68,21 @@ const error = computed(() => indexError.value ?? searchError.value)
         </p>
     </section>
 </template>
+
+<style scoped>
+section {
+    --vv-dropdown-option-element-title-white-space: normal;
+    --vv-dropdown-option-element-description-white-space: normal;
+}
+
+@container (width < 36rem) {
+    section {
+        --vv-select-element-value-title-white-space: normal;
+    }
+
+    :deep(.vv-dropdown-option__hint),
+    :deep(.vv-select__value-description) {
+        display: none;
+    }
+}
+</style>

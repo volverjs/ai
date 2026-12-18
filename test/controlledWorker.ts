@@ -13,6 +13,17 @@ export class ControlledWorker extends EventTarget {
     }
 }
 
+export const captureWorkers = () => {
+    const workers: ControlledWorker[] = []
+    vi.stubGlobal('Worker', class extends ControlledWorker {
+        constructor() {
+            super()
+            workers.push(this)
+        }
+    })
+    return workers
+}
+
 export const controlWorkers = () => {
     beforeEach(() => {
         vi.stubGlobal('Worker', ControlledWorker)

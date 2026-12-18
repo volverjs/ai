@@ -3,9 +3,9 @@ import { cpus } from 'node:os'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { models, SemanticSearch } from '@volverjs/ai'
-import catalog from '../docs/assets/search-catalog.json' with { type: 'json' }
-import support from '../docs/assets/search-sample.json' with { type: 'json' }
 import { multilingual, searchEncoder } from '../scripts/searchEncoder.mjs'
+import catalog from './fixtures/search-catalog.json' with { type: 'json' }
+import support from './fixtures/search-sample.json' with { type: 'json' }
 import { benchmark, corpus } from './searchBenchmark.mjs'
 
 const [mirror, size] = process.argv.slice(2)

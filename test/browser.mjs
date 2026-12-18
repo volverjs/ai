@@ -1,4 +1,4 @@
-import { Embedding, getInferenceCapabilities, getTranslationCapabilities, models, RemoveBackground, SemanticSearch, Translator } from '@volverjs/ai'
+import { Embedding, formatTranscript, getInferenceCapabilities, getTranslationCapabilities, LanguageDetector, models, RemoveBackground, SemanticSearch, Transcription, Translator } from '@volverjs/ai'
 import catalog from './search-catalog.json'
 import sample from './search-sample.json'
 import { benchmark, corpus } from './searchBenchmark.mjs'
@@ -36,6 +36,42 @@ const translate = async (engine) => {
     }
     finally {
         translator.terminate()
+    }
+}
+
+const detectAndTranslate = async () => {
+    const detector = new LanguageDetector({ provider: 'local' })
+    const translator = new Translator({ model, ...mirror })
+    try {
+        await detector.init()
+        const { output } = await detector.detect('Il viaggio in treno è stato molto piacevole.')
+        check(output[0]?.detectedLanguage === 'it', 'Local detection failed')
+        const ambiguous = translator.translate('123', { from: detector, to: 'it' })
+        check(await ambiguous.then(() => false, error => error instanceof RangeError), 'Expected manual source selection')
+        check(!translator.ready, 'Unexpected translation model initialization')
+        const { output: text } = await translator.translate('Good morning, how are you?', { from: detector, to: 'it' })
+        check(/buon\s*giorno/i.test(text), `Unexpected translation: ${text}`)
+        report({ detected: output[0].detectedLanguage, text })
+    }
+    finally {
+        translator.terminate()
+        detector.terminate()
+    }
+}
+
+const transcribe = async () => {
+    const file = document.querySelector('#audio').files?.[0]
+    check(file, 'Select a local English speech sample first')
+    const speech = new Transcription({ ...mirror, model: 'Xenova/whisper-tiny' })
+    try {
+        const { output } = await speech.transcribe(file, { language: 'en' })
+        check(output.text && output.segments.length, 'Expected speech with timestamps')
+        check(output.segments.every(s => s.start >= 0 && s.start < s.end && s.end <= output.duration), 'Invalid timestamps')
+        check(formatTranscript(output, 'vtt').startsWith('WEBVTT') && formatTranscript(output, 'srt').includes('-->'), 'Missing subtitles')
+        report({ duration: output.duration, segments: output.segments.length })
+    }
+    finally {
+        speech.terminate()
     }
 }
 
@@ -251,6 +287,12 @@ const run = async (name) => {
         }
         else if (name === 'native') {
             await translate('native')
+        }
+        else if (name === 'detect') {
+            await detectAndTranslate()
+        }
+        else if (name === 'transcribe') {
+            await transcribe()
         }
         else if (name === 'concurrent') {
             await concurrent()

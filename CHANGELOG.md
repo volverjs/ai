@@ -70,3 +70,17 @@ All notable changes to this project will be documented in this file.
 - Get consistent results when a mobile keyboard capitalizes ordinary words. Choose whether to preserve the original spelling or lowercase the entire query.
 - Try the three search modes on local JSON or CSV data in the playground. Import, update and export indexes without uploading records.
 - Use the `volverjs-ai` agent skill for library examples, model selection and guidance on keeping data local.
+
+## 0.3.0 - 2026-12-18
+
+### Added
+
+- Detect the language of text on device with the browser API or the bundled 60-language detector. Check availability before loading either engine and opt in to local fallback.
+- Pass an initialized detector to the translator or review the suggested source language first. Uncertain results require manual selection.
+- Transcribe local audio with multilingual Whisper Tiny, select the spoken language and export plain text or timed SRT and WebVTT subtitles.
+- Record, stop or discard microphone audio without loading a speech model. TypeScript and Vue applications can cancel capture while permission is pending.
+- Compare nested YAML and JSON files in the Vue I18n playground. Review suggested translations, check placeholders and plural forms, and export approved changes or an updated target locale.
+
+### Fixed
+
+- The search button now aligns with the form controls. Product variants have distinct descriptions and their labels wrap on narrow screens.

@@ -22,7 +22,7 @@ maintained with ❤️ by
 </div>
 
 ## Get Started
-Volver AI searches local collections, generates embeddings, translates text and removes image backgrounds in the browser. Translation can use the [browser Translator API](https://developer.mozilla.org/en-US/docs/Web/API/Translator). Model inference runs in dedicated [Transformers.js](https://huggingface.co/docs/transformers.js) workers. The TypeScript API works without Vue. Vue 3 composables are available from `@volverjs/ai/vue`.
+Volver AI searches local collections, generates embeddings, detects languages, translates text, transcribes audio and removes image backgrounds in the browser. Translation can use the [browser Translator API](https://developer.mozilla.org/en-US/docs/Web/API/Translator). Model inference runs in dedicated [Transformers.js](https://huggingface.co/docs/transformers.js) workers. The TypeScript API works without Vue. Vue 3 composables are available from `@volverjs/ai/vue`.
 
 > [!IMPORTANT]
 > The MIT license covers the library code, not the models. [NLLB](https://huggingface.co/Xenova/nllb-200-distilled-600M) is CC BY-NC 4.0. Commercial use of [RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) requires a separate BRIA agreement. Neither is loaded by default. See [migration and model catalog](#migration-and-model-catalog).
@@ -35,6 +35,8 @@ Volver AI searches local collections, generates embeddings, translates text and 
 - [Cancellation and cleanup](#cancellation-and-cleanup)
 - [Roadmap](#roadmap)
 - [Semantic search](#semantic-search)
+- [Language detection](#language-detection)
+- [Audio transcription](#audio-transcription)
 - [Translator](#translator)
   - [Choose a model](#choose-a-model)
   - [Translate text](#translate-text)
@@ -156,6 +158,58 @@ By default `queryNormalization: 'auto'` handles keyboard capitalization and extr
 Call `index` again with the complete collection, or pass only changed records to `await index.update({ upsert: changed, remove: deletedIds })`. Both reuse unchanged vectors. `index.indexStats` reports how many records were encoded or reused. `await index.exportIndex()` produces a portable binary file. Use `await index.importIndex(bytes, records, { id: 'id', fields: ['title'] })` to load it without document inference. The file contains fingerprints and vectors, not the original records. Treat it as sensitive.
 
 A failed or cancelled rebuild keeps the previous index intact. The default index is memory-only. Pass `{ cacheKey: 'help-articles' }` as the second constructor argument to opt into IndexedDB and call `await index.clearCache()` to delete the snapshot. Vue applications can use `useEmbedding` and `useSemanticSearch` from `@volverjs/ai/vue`. See [the API guide](docs/contents/semantic-search.md) for cancellation, scoring and ownership. Run `pnpm dev:docs` and open **Examples > Semantic search** to compare the rankings on a local JSON or CSV file.
+
+## Language detection
+
+`LanguageDetector` defaults to the browser's on-device API in a secure context. Choose `provider: 'local'` for the bundled [ELD](https://github.com/nitotm/efficient-language-detector-js) worker (60 languages, Apache 2.0), or `provider: 'auto'` to prefer native detection. The probe takes no text and makes no download. Show the proposed provider and `download` (`none`, `browser` or `bundled`) before initialization. There is no cloud service.
+
+```typescript
+import { getLanguageDetectionCapabilities, LanguageDetector } from '@volverjs/ai'
+
+const capability = await getLanguageDetectionCapabilities({ provider: 'auto' })
+
+async function detectOnClick(text: string, signal?: AbortSignal) {
+    if (!capability.provider) {
+        return []
+    }
+    const detector = new LanguageDetector({ provider: capability.provider })
+    try {
+        await detector.init({ signal })
+        const { output } = await detector.detect(text, { signal })
+        return output
+    }
+    finally {
+        detector.terminate()
+    }
+}
+```
+
+Call `init()` directly from a user gesture. `detect()` never starts initialization. The example pins the engine shown to the user. For automatic selection at initialization, `new LanguageDetector({ provider: 'auto', allowFallback: true })` can use ELD only for a missing or unavailable native API. There is no fallback after a known policy block, timeout, cancellation or error.
+
+ELD scores up to 1,000 UTF-16 code units in a dedicated worker and returns up to three `{ detectedLanguage, confidence }` candidates or `[]`. Scores are not probabilities. Review `resolveTranslationPair(output, { to: 'it' })` before binding a native pair. For an approved model, pass an initialized detector to `translator.translate(text, { from: detector, to: 'it' })`. Ambiguous or unsupported pairs require manual selection. The translator does not own the detector or share its download consent. See [detection and translation](docs/contents/translator.md#detect-the-source-language).
+
+In Vue, `useLanguageDetector()` from `@volverjs/ai/vue` exposes `init().promise`, `isReady`, `progress`, `initError`, `detect(text)`, `result`, `error`, `cancel()` and `reset()`. `result.value` contains the latest prediction array. With `{ global: true }`, scopes share the session but not their results. Cancelling a caller does not cancel shared initialization. The last scope releases the session.
+
+## Audio transcription
+
+Transcribe a local `File`, `Blob` or mono 16 kHz `Float32Array` with multilingual Whisper Tiny in a WebAssembly worker. Audio never goes to a speech service. Request consent for about 44 MB of model assets plus WebAssembly before the first call.
+
+```typescript
+import { formatTranscript, Transcription } from '@volverjs/ai'
+
+async function transcribeFile(file: File, signal?: AbortSignal) {
+    const speech = new Transcription({ model: 'Xenova/whisper-tiny' })
+    try {
+        const { output } = await speech.transcribe(file, { language: 'it', signal })
+        return { text: output.text, subtitles: formatTranscript(output, 'vtt') }
+    }
+    finally {
+        speech.terminate()
+    }
+}
+```
+
+The spoken language is required. The demo accepts files up to 25 MiB and five minutes, or up to two minutes of microphone audio. `startMicrophone()` and `useMicrophone()` record locally without initializing Whisper. `useTranscription()` processes the clip only when requested. See the [audio guide](docs/contents/transcription.md) for recording, cancellation, local hosting and TXT, SRT or WebVTT export.
 
 ## Translator
 
@@ -530,6 +584,7 @@ Changing from 0.0.x:
 | [Xenova/opus-mt-en-it](https://huggingface.co/Xenova/opus-mt-en-it) | English to Italian | 128.6 MB | WASM, q8 | [Apache 2.0 upstream](https://huggingface.co/Helsinki-NLP/opus-mt-en-it) |
 | [Xenova/opus-mt-it-en](https://huggingface.co/Xenova/opus-mt-it-en) | Italian to English | 128.9 MB | WASM, q8 | [Apache 2.0 upstream](https://huggingface.co/Helsinki-NLP/opus-mt-it-en) |
 | [Xenova/nllb-200-distilled-600M](https://huggingface.co/Xenova/nllb-200-distilled-600M) | Multilingual research | 894.6 MB | WASM, q8 | CC BY-NC 4.0 |
+| [Xenova/whisper-tiny](https://huggingface.co/Xenova/whisper-tiny) | Multilingual transcription | 40.9 MB | WASM, q8 | Apache 2.0 |
 | [Xenova/paraphrase-multilingual-MiniLM-L12-v2](https://huggingface.co/Xenova/paraphrase-multilingual-MiniLM-L12-v2) | Multilingual search | 118.3 MB | WASM, q8 | [Apache 2.0 upstream](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2) |
 | [Xenova/all-MiniLM-L6-v2](https://huggingface.co/Xenova/all-MiniLM-L6-v2) | English search | 23.0 MB | WASM, q8 | Apache 2.0 |
 | [Xenova/modnet](https://huggingface.co/Xenova/modnet) | Human portraits | 25.9 MB | WebGPU or WASM, fp32 | Apache 2.0 |
@@ -591,8 +646,11 @@ See [GitHub Releases](https://github.com/volverjs/ai/releases) for published ver
 
 ### 0.3.0: Language and voice
 
-- [ ] Add local language detection and transcription. Verify that audio stays on device and microphone access ends on cancellation. Export text and timed subtitles.
-- [ ] Extend the YAML demo to nested YAML and JSON. Compare source and target locales, preserve placeholders and plural forms, and export only reviewed changes. Test round trips with real Vue I18n fixtures.
+- [x] Add native and bundled language detection with source confirmation before translation.
+- [x] Add local Whisper transcription, microphone capture and TXT, SRT and WebVTT export. Exercise track cleanup in Chromium with synthetic audio.
+- [x] Check [WAV and WebM transcription on a physical Galaxy S10](test/RELEASE.md) with synthetic speech, time inference and measure renderer memory.
+- [x] Verify [microphone access and track cleanup](test/RELEASE.md) on the Galaxy S10 with the audio tracks disabled before recording.
+- [x] Add an [i18n playground](docs/contents/translator.md#review-vue-i18n-files) for nested YAML and JSON. Compare locales, preserve placeholders and plural forms, and export approved changes. Check round trips with Vue I18n.
 
 ### 0.4.0: Vision
 

@@ -14,7 +14,7 @@ import { useSemanticSearch } from '~/vue'
 
 const model = 'Xenova/paraphrase-multilingual-MiniLM-L12-v2'
 const sampleRows = [...sample.items, ...catalog.items]
-const examples = [sample.queries[0], sample.queries[1], catalog.queries[0], catalog.queries[8]]
+const examples = [...sample.queries, ...catalog.queries]
 const {
     index,
     indexStats,
@@ -45,7 +45,7 @@ const rows = shallowRef<SearchRow[]>(sampleRows)
 const columns = computed(() => [...new Set(rows.value.flatMap(row => Object.keys(row)))])
 const id = ref('id')
 const fields = ref(['title', 'description'])
-const query = ref(sample.queries[0].text)
+const query = ref(examples[0])
 const topK = ref(3)
 const semanticPercent = ref(DEFAULT_SEMANTIC_WEIGHT * 100)
 const searched = ref('')
@@ -83,7 +83,7 @@ const selectData = (data: SearchRow[], name = '') => {
     fileName.value = name
     id.value = columns.value.find(field => field.toLowerCase() === 'id') ?? columns.value[0]
     fields.value = columns.value.filter(field => field !== id.value).slice(0, 2)
-    query.value = name ? '' : sample.queries[0].text
+    query.value = name ? '' : examples[0]
 }
 const openSnapshot = async (file: File, current: number) => {
     if (!file.name.toLowerCase().endsWith('.vvai') || file.size > 2 * maxFileSize) {
@@ -269,12 +269,12 @@ const exampleQuery = (text: string) => {
             </p>
         </div>
         <form class="search-demo__form" @submit.prevent="runSearch">
-            <VvInputText v-model="query" label="Search query" name="query" type="search" placeholder="Enter a question" />
-            <VvSelect v-model="topK" name="top-k" label="Results" :options="[1, 3, 5, 10].map(value => ({ value, label: `Top ${value}` }))" />
+            <VvInputText v-model="query" class="mb-0" label="Search query" name="query" type="search" placeholder="Enter a question" />
+            <VvSelect v-model="topK" class="mb-0" name="top-k" label="Results" :options="[1, 3, 5, 10].map(value => ({ value, label: `Top ${value}` }))" />
             <VvButton type="submit" label="Search" icon="search" :disabled="busy || !size || !query?.trim() || isSearching" />
         </form>
         <div v-if="!fileName" class="flex flex-wrap gap-sm mt-sm">
-            <VvButton v-for="example in examples" :key="example.expected" :label="example.text" modifiers="action-quiet" :disabled="busy" @click="exampleQuery(example.text)" />
+            <VvButton v-for="example in examples" :key="example" :label="example" modifiers="action-quiet" :disabled="busy" @click="exampleQuery(example)" />
         </div>
         <output v-if="isSearching" class="block mt-lg">Searching…</output>
         <section v-else-if="searched" class="mt-lg" aria-label="Search comparison">
@@ -330,6 +330,10 @@ const exampleQuery = (text: string) => {
     &__form {
         margin-top: var(--spacing-lg);
         align-items: end;
+
+        > button {
+            min-height: var(--input-min-height);
+        }
     }
 
     @container (width >= 36rem) {

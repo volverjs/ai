@@ -3,7 +3,7 @@
     "type": "module",
     "version": "0.0.0",
     "packageManager": "pnpm@10.34.10",
-    "description": "On-device semantic and hybrid search, embeddings, translation and background removal for TypeScript and Vue applications",
+    "description": "On-device language detection, translation, audio transcription, semantic and hybrid search, embeddings and background removal for TypeScript and Vue applications",
     "author": "8 wave S.r.l.",
     "license": "MIT",
     "homepage": "https://github.com/volverjs/ai",
@@ -19,6 +19,9 @@
         "semantic search",
         "hybrid search",
         "embeddings",
+        "language detection",
+        "speech recognition",
+        "audio transcription",
         "Transformers.js",
         "web workers"
     ],
@@ -51,6 +54,7 @@
     "files": [
         "*.d.ts",
         "dist",
+        "public/licenses/eld.txt",
         "src"
     ],
     "engines": {
@@ -83,6 +87,7 @@
     "devDependencies": {
         "@antfu/eslint-config": "^10.0.0",
         "@huggingface/transformers": "4.3.2",
+        "@intlify/message-compiler": "11.5.2",
         "@nabla/vite-plugin-eslint": "^3.0.1",
         "@types/markdown-it": "^14.2.0",
         "@types/node": "^24.19.5",
@@ -94,6 +99,7 @@
         "@volverjs/style": "0.1.41",
         "@volverjs/ui-vue": "0.0.34",
         "@vueuse/core": "^15.1.0",
+        "eld": "2.1.1",
         "eslint": "^10.17.0",
         "fake-indexeddb": "6.2.9",
         "happy-dom": "^21.0.4",
@@ -112,7 +118,7 @@
         "vite-plugin-stylelint": "^7.0.0",
         "vitest": "5.1.2",
         "vue": "^3.5.47",
-        "vue-prism-editor": "2.0.0-alpha.2",
+        "vue-i18n": "11.5.2",
         "vue-router": "^5.7.2",
         "vue-tsc": "^3.4.2",
         "yaml": "^2.9.1"

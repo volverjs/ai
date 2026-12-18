@@ -1,5 +1,5 @@
 import type { TranslationAvailability, TranslationCapabilities, TranslationPair, WorkerProgressEvent } from '../types'
-import { WorkerStatus } from '../types'
+import { nativeAvailability, nativeBlocked, nativeProgress } from './native'
 
 interface BrowserSession {
     translate: (text: string, options: { signal?: AbortSignal }) => Promise<string>
@@ -15,8 +15,6 @@ interface BrowserAPI {
     }) => Promise<BrowserSession>
 }
 
-type Policy = { allowsFeature: (feature: string) => boolean, features?: () => string[] }
-
 const api = () => {
     if (typeof window === 'undefined') {
         return
@@ -24,14 +22,7 @@ const api = () => {
     const candidate = (window as Window & { Translator?: BrowserAPI }).Translator
     return typeof candidate?.availability === 'function' && typeof candidate.create === 'function' ? candidate : undefined
 }
-const blocked = () => {
-    if (typeof document === 'undefined') {
-        return false
-    }
-    const doc = document as Document & { permissionsPolicy?: Policy, featurePolicy?: Policy }
-    const policy = doc.permissionsPolicy ?? doc.featurePolicy
-    return policy && (!policy.features || policy.features().includes('translator')) && !policy.allowsFeature('translator')
-}
+const blocked = () => nativeBlocked('translator')
 const browserPair = ({ from, to }: TranslationPair): BrowserPair => ({ sourceLanguage: from, targetLanguage: to })
 
 export class NativeTranslationProvider {
@@ -46,24 +37,7 @@ export class NativeTranslationProvider {
         if (!browser) {
             return 'missing'
         }
-        // Some embedded browsers expose Translator but never settle availability().
-        // A timeout is indeterminate, not permission to download a fallback model.
-        let timer: ReturnType<typeof setTimeout> | undefined
-        const status = await Promise.race([
-            browser.availability(browserPair(pair)),
-            new Promise<null>((resolve) => {
-                timer = setTimeout(resolve, 5000, null)
-            }),
-        ]).finally(() => clearTimeout(timer))
-        switch (status) {
-            case 'available':
-            case 'downloadable':
-            case 'downloading':
-            case 'unavailable':
-                return status
-            default:
-                return 'unknown'
-        }
+        return nativeAvailability(browser.availability(browserPair(pair)))
     }
 
     async init(pair: TranslationPair, progress: (event: WorkerProgressEvent) => void) {
@@ -80,17 +54,8 @@ export class NativeTranslationProvider {
             ...browserPair(pair),
             signal,
             monitor: monitor => monitor.addEventListener('downloadprogress', (event) => {
-                const { loaded, total } = event as ProgressEvent
                 if (!signal.aborted && !this.session) {
-                    progress({
-                        status: WorkerStatus.Progress,
-                        task: 'translation',
-                        name: 'native',
-                        file: `${pair.from} → ${pair.to}`,
-                        loaded,
-                        total: total || 1,
-                        progress: 100 * loaded / (total || 1),
-                    })
+                    progress(nativeProgress(event, 'translation', `${pair.from} → ${pair.to}`))
                 }
             }, { signal }),
         })

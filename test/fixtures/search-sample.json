@@ -1,0 +1,26 @@
+{
+    "items": [
+        { "id": "delivery", "title": "Track a parcel", "description": "Use the tracking link in the dispatch email to follow your shipment." },
+        { "id": "password", "title": "Accesso all'account", "description": "Reimposta la password dimenticata con il link inviato per email." },
+        { "id": "refund", "title": "Rimborso di un ordine", "description": "Dopo la restituzione del prodotto riaccreditiamo l'importo sul metodo di pagamento originale." },
+        { "id": "address", "title": "Change a delivery address", "description": "Update the destination of your order before the warehouse ships it." },
+        { "id": "invoice", "title": "Download a receipt", "description": "Open billing history to save a PDF invoice for your company." },
+        { "id": "cancel", "title": "Disdire l'abbonamento", "description": "Disattiva il rinnovo automatico del tuo piano mensile dal profilo." },
+        { "id": "store", "title": "Ritiro in negozio", "description": "Porta un documento di identità e il codice dell'ordine al punto vendita selezionato." },
+        { "id": "size", "title": "Exchange clothing", "description": "Swap a shirt or shoes for a different size within thirty days." },
+        { "id": "card", "title": "Pagamento rifiutato", "description": "Se la carta viene respinta, controlla il saldo e contatta la banca." },
+        { "id": "hours", "title": "Opening hours", "description": "Our shops are open Monday through Saturday and closed on Sundays." },
+        { "id": "support", "title": "Parlare con un operatore", "description": "Apri la chat di assistenza per contattare il servizio clienti." },
+        { "id": "damage", "title": "Report a damaged item", "description": "Send us photos of the broken product and the packaging so we can arrange a replacement." }
+    ],
+    "queries": [
+        { "language": "en", "text": "How do I get my money back?", "expected": "refund" },
+        { "language": "it", "text": "Dove si trova il mio pacco?", "expected": "delivery" },
+        { "language": "en", "text": "I forgot my password", "expected": "password" },
+        { "language": "it", "text": "Mi serve la fattura per la mia azienda", "expected": "invoice" },
+        { "language": "en", "text": "Stop my monthly subscription", "expected": "cancel" },
+        { "language": "it", "text": "Le scarpe sono troppo piccole", "expected": "size" },
+        { "language": "en", "text": "Why was my credit card declined?", "expected": "card" },
+        { "language": "it", "text": "Il negozio è aperto la domenica?", "expected": "hours" }
+    ]
+}

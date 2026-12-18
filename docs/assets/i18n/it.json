@@ -1,0 +1,16 @@
+{
+    "account": {
+        "greeting": "Ciao, {nome}!",
+        "signOut": "Esci",
+        "welcome": "Welcome back"
+    },
+    "cart": {
+        "items": "Nessun articolo | {count} articoli",
+        "subtotal": "Subtotale: {0}"
+    },
+    "navigation": {
+        "home": "Pagina iniziale",
+        "steps": ["Indirizzo di consegna"]
+    },
+    "legacy": { "help": "Aiuto" }
+}

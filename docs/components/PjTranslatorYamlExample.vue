@@ -1,132 +1,56 @@
 <script setup lang="ts">
-import { VvButton, VvButtonGroup, VvCard } from '@volverjs/ui-vue/components'
-import { highlight, languages } from 'prismjs'
-import { computed, ref, watch } from 'vue'
-import { PrismEditor } from 'vue-prism-editor'
-import { parse, stringify } from 'yaml'
-import yamlExample from '@/assets/yaml/example.yaml?raw'
-import PjProgress from '@/components/PjProgress.vue'
-import { useExampleClipboard } from '@/composables/useExampleClipboard'
-import { useTranslator } from '~/vue'
-import 'prismjs/components/prism-yaml'
-import 'vue-prism-editor/dist/prismeditor.min.css'
+import type { LocaleInput } from '@/utils/i18nCatalog'
+import { VvButton, VvInputText, VvSelect, VvTextarea } from '@volverjs/ui-vue/components'
+import { computed, ref } from 'vue'
 
-const { translator, progress } = useTranslator({
-    model: 'Xenova/opus-mt-en-it',
-})
-
-const yamlSource = ref(yamlExample)
-const errorMessage = ref('')
-const translated = new Map<string, { source: string, value: string }>()
-const resultData = ref<Map<string, string>>(new Map())
-const yamlResult = computed(() => {
-    if (!resultData.value.size) {
-        return ''
+const props = defineProps<{ side: 'Source' | 'Target', disabled: boolean }>()
+const emit = defineEmits<{ open: [file: File] }>()
+const locale = defineModel<LocaleInput>({ required: true })
+const id = computed(() => `locale-${props.side.toLowerCase()}`)
+const input = ref<HTMLInputElement>()
+const formats = [{ value: 'yaml', label: 'YAML' }, { value: 'json', label: 'JSON' }]
+const update = <K extends keyof LocaleInput>(key: K, value: LocaleInput[K]) => {
+    if (locale.value[key] !== value) {
+        locale.value = { ...locale.value, [key]: value }
     }
-    try {
-        return stringify(resultData.value)
-    }
-    catch (error) {
-        console.error(error)
-        return ''
-    }
-})
-const parseMessages = (source: string): Map<string, string> => {
-    const data = parse(source, { mapAsMap: true })
-    if (!(data instanceof Map) || [...data].some(([key, value]) => typeof key !== 'string' || typeof value !== 'string')) {
-        throw new TypeError('This example requires a flat YAML mapping of strings.')
-    }
-    return data
 }
-
-const isLoading = ref(false)
-watch(yamlSource, (source, _, onCleanup) => {
-    errorMessage.value = ''
-    resultData.value = new Map()
-    isLoading.value = !!source.trim()
-    if (!isLoading.value) {
-        translated.clear()
-        return
+const choose = () => {
+    const file = input.value?.files?.[0]
+    if (file && input.value) {
+        input.value.value = ''
+        emit('open', file)
     }
-    const controller = new AbortController()
-    const { signal } = controller
-    const timeout = setTimeout(async () => {
-        try {
-            const data = parseMessages(source)
-            for (const key of translated.keys()) {
-                if (!data.has(key)) {
-                    translated.delete(key)
-                }
-            }
-            for (const [key, value] of data) {
-                const cached = translated.get(key)
-                const output = cached && cached.source === value
-                    ? cached.value
-                    : (await translator.translate(value, { from: 'en', to: 'it', signal })).output
-                if (signal.aborted) {
-                    return
-                }
-                translated.set(key, { source: value, value: output })
-                resultData.value.set(key, output)
-            }
-        }
-        catch (error) {
-            if (!signal.aborted) {
-                errorMessage.value = error instanceof Error ? error.message : 'Translation failed'
-            }
-        }
-        finally {
-            if (!signal.aborted) {
-                isLoading.value = false
-            }
-        }
-    }, 500)
-    onCleanup(() => {
-        clearTimeout(timeout)
-        controller.abort()
-    })
-}, { immediate: true })
-const highlighter = (code: string) => highlight(code, languages.yaml, 'yaml')
-
-const { clipboardError, onClickPaste, onClickCopy } = useExampleClipboard(yamlSource, yamlResult)
-const onClickClear = () => {
-    yamlSource.value = ''
 }
 </script>
 
 <template>
-    <div class="flex flex-col md:grid grid-cols-2 gap-md mb-md">
-        <div class="flex flex-col items-start">
-            <VvCard class="flex-1 w-full mb-md">
-                <template #header>
-                    YAML Source (English)
-                </template>
-                <template #content>
-                    <PrismEditor v-model="yamlSource" :highlight="highlighter" />
-                </template>
-            </VvCard>
-            <VvButtonGroup>
-                <VvButton modifiers="action" icon="akar-icons:clipboard" label="Paste" @click="onClickPaste" />
-                <VvButton modifiers="action-quiet" icon="akar-icons:x-small" label="Clear" @click="onClickClear" />
-            </VvButtonGroup>
+    <section class="min-w-0 flex flex-col gap-sm" :aria-labelledby="`${id}-title`">
+        <div class="flex items-center justify-between gap-sm">
+            <h2 :id="`${id}-title`" class="font-semibold text-18">
+                {{ side }} locale
+            </h2>
+            <label class="none" :for="`${id}-file`">Open {{ side.toLowerCase() }} file</label>
+            <input :id="`${id}-file`" ref="input" type="file" class="none" accept=".yaml,.yml,.json" :disabled @change="choose">
+            <VvButton icon="upload" modifiers="action" label="Open file" :aria-label="`Open ${side.toLowerCase()} file`" :disabled @click="input?.click()" />
         </div>
-        <div class="flex flex-col items-start">
-            <VvCard :modifiers="isLoading ? 'loading' : undefined" class="flex-1 w-full mb-md">
-                <template #header>
-                    YAML Result (Italian)
-                </template>
-                <template #content>
-                    <PrismEditor :model-value="yamlResult" :highlight="highlighter" readonly />
-                </template>
-            </VvCard>
-            <VvButton modifiers="action" icon="akar-icons:copy" label="Copy" :disabled="isLoading || !!errorMessage || !yamlResult" @click="onClickCopy" />
+        <div class="flex gap-sm">
+            <VvInputText
+                class="flex-1 min-w-0 mb-0" :name="`${id}-code`" label="Language tag" :model-value="locale.code" :disabled
+                :spellcheck="false" :maxlength="48" @update:model-value="update('code', String($event ?? ''))"
+            />
+            <VvSelect class="flex-1 min-w-0 mb-0" :name="`${id}-format`" label="Format" :options="formats" :model-value="locale.format" :disabled @update:model-value="update('format', $event)" />
         </div>
-    </div>
-    <p v-if="clipboardError" role="alert">
-        {{ clipboardError }}
-    </p>
-    <p v-if="errorMessage" role="alert">
-        {{ errorMessage }}
-    </p>
-    <PjProgress :progress />
+        <VvTextarea
+            class="mb-0 locale-document" :name="`${id}-text`" :aria-label="`${side} messages`" :rows="7" :spellcheck="false" :disabled
+            :placeholder="side === 'Target' ? 'Optional. Leave empty to start a new locale.' : 'Paste a YAML or JSON mapping.'"
+            :model-value="locale.text" @update:model-value="update('text', $event ?? '')"
+        />
+    </section>
 </template>
+
+<style scoped>
+.locale-document :deep(textarea) {
+    font-family: var(--font-mono);
+    font-size: var(--text-14);
+}
+</style>

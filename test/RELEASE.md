@@ -1,4 +1,26 @@
-# 0.1.0 release checks
+# Release checks
+
+## 0.3.0 candidate: Galaxy S10, 2026-12-18
+
+The packed ESM build ran in Chrome 159 on a physical Samsung Galaxy S10 (Android 12). An isolated loopback page loaded the 0.3.0 package, synthetic speech fixtures, [Whisper Tiny and the matching ONNX runtime](../docs/contents/transcription.md#export-and-self-hosting) over USB. Only test timings and status flags were reported to the local harness. No microphone audio was sent or saved. The first model load took 8.80 seconds including local transfer and initialization.
+
+| Synthetic input | Audio duration | Transcription time |
+| --- | ---: | ---: |
+| Italian WAV | 3.72 s | 9.78 s |
+| English WAV | 3.39 s | 8.83 s |
+| English speech recorded as WebM via MediaRecorder | 3.36 s | 17.28 s |
+
+All three results matched the expected words after ignoring case and punctuation. Each had one ordered segment within the clip duration. TXT, SRT and WebVTT content checks passed. The WebM request immediately followed a cancelled inference on the same worker, so its time includes waiting for the worker and is not a codec comparison. These single runs do not establish accuracy on live speech or performance on long recordings.
+
+The main Chrome renderer used about 154 MiB of resident memory before the test, peaked at 1,183 MiB during model loading and inference, and returned to about 205 MiB after termination. RSS was sampled about every 324 ms. It is not the total browser footprint or the size of the model.
+
+After two `NotAllowedError` responses, Chrome granted microphone access on the same origin. Each of four requests returned one live audio track. The test disabled each track before handing it to the library. Stopping the recorder produced a 420 ms WebM clip that decoded to silence on the phone. Discarding a recording rejected with `AbortError`, and disposing the Vue scope left no clip. The last check simulated a late permission grant by delivering a real track after cancellation. All four tracks reached `ended`. The speech in the WebM benchmark above came from a synthetic stream, not the microphone.
+
+## 0.3.0 follow-up: cancellation in a warmed WASM worker
+
+The phone timings above predate the change to yield between decoder steps. A separate desktop test ran the compiled web worker with a Node worker adapter and the same local Whisper model. After warming up with the Italian clip, it cancelled a 39-second synthetic clip about 1.28 seconds into inference and immediately resubmitted the Italian clip. The caller received `AbortError` in about 1 ms in both runs. Before the change the worker still emitted a late result and the next clip took 8.58 seconds. With periodic yields the worker emitted no result for the cancelled key and the next clip took 1.62 seconds with the expected words. These are individual runs, not a cancellation deadline or new mobile measurements.
+
+## 0.1.0 release checks
 
 ## Reproduction
 
