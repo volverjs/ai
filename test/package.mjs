@@ -16,10 +16,23 @@ assert(archive)
 writeFileSync(join(app, 'package.json'), JSON.stringify({ type: 'module', private: true }))
 run('npm', ['install', '--prefix', app, '--offline', '--ignore-scripts', '--no-audit', '--no-fund', join(app, archive)])
 const deps = join(app, 'node_modules')
-assert(!existsSync(join(deps, 'vue')) && !existsSync(join(deps, '@huggingface/transformers')))
+assert(!existsSync(join(deps, 'vue')) && !existsSync(join(deps, '@huggingface/transformers')) && !existsSync(join(deps, 'eld')))
+assert(existsSync(join(deps, '@volverjs/ai/public/licenses/eld.txt')))
 const entry = join(app, 'check.ts')
 const check = () => run('tsc', ['--ignoreConfig', '--strict', '--module', 'esnext', '--moduleResolution', 'bundler', '--target', 'es2022', '--noEmit', entry])
-const core = `import { Embedding, SemanticSearch, Translator, RemoveBackground, getTranslationCapabilities, models } from '@volverjs/ai'
+const core = `import { Embedding, LanguageDetector, SemanticSearch, Transcription, Translator, RemoveBackground, formatTranscript, getLanguageDetectionCapabilities, getTranslationCapabilities, models, startMicrophone } from '@volverjs/ai'
+const speech = new Transcription({ model: 'Xenova/whisper-tiny' })
+const recording = await startMicrophone({ maxSeconds: 30 })
+recording.stop()
+const transcript = await speech.transcribe(await recording.result, { language: 'it' })
+const captions: string = formatTranscript(transcript.output, 'vtt')
+speech.terminate()
+const detection = await getLanguageDetectionCapabilities({ provider: 'auto' })
+const detector = new LanguageDetector({ provider: 'auto', allowFallback: true })
+await detector.init()
+const language: string = (await detector.detect('Buona giornata!')).output[0].detectedLanguage
+const automatic = await new Translator({ model: 'Xenova/opus-mt-en-it' }).translate('Good morning, how are you?', { from: detector, to: 'it' })
+detector.terminate()
 const model = 'Xenova/paraphrase-multilingual-MiniLM-L12-v2'
 const encoder = new Embedding({ model })
 const index = new SemanticSearch<{ id: number, title: string }>(encoder, { cacheKey: 'help' })
@@ -44,8 +57,17 @@ writeFileSync(entry, core)
 check()
 symlinkSync(realpathSync('node_modules/vue'), join(deps, 'vue'), 'junction')
 writeFileSync(entry, `${core}
-import { useEmbedding, useSemanticCombobox, useSemanticSearch, useTranslator, useRemoveBackground } from '@volverjs/ai/vue'
+import { useEmbedding, useLanguageDetector, useMicrophone, useSemanticCombobox, useSemanticSearch, useTranscription, useTranslator, useRemoveBackground } from '@volverjs/ai/vue'
 import { ref } from 'vue'
+const mic = useMicrophone()
+const voice = useTranscription({ model: 'Xenova/whisper-tiny', global: true })
+const words: string | undefined = (await voice.transcribe(new Float32Array(16000), { language: 'en' }))?.text
+mic.cancel()
+const languages = useLanguageDetector({ provider: 'local', global: true })
+await languages.init().promise
+const detected = useTranslator({ model: 'Xenova/opus-mt-it-en' }).translate('Buona giornata!', { from: languages.detector, to: 'en' })
+await languages.detect('Buona giornata!')
+const confidence: number = languages.result.value[0].confidence
 const combo = useSemanticCombobox<typeof records[number]>({ model, ...config, selected: ref<number>(), queryNormalization: 'auto' })
 combo.setItems(records)
 await combo.importIndex(data, records)
@@ -63,7 +85,7 @@ const result: string = useTranslator(options).translate(ref('Hello')).result.val
 const url: string | undefined = useRemoveBackground().predict(ref('blob:local')).resultUrl.value`)
 check()
 const precompile = process.argv[2] === '--browser' && process.argv[4] === '--precompile'
-writeFileSync(join(app, 'index.html'), `<!doctype html><meta charset="utf-8"><button id="recovery">Test interrupted loading first</button> <button id="native">Test native</button> <button id="wasm">Test WASM</button> <button id="webgpu">Test GPU</button> <button id="concurrent">Test concurrent canvas</button> <button id="semantic">Test semantic search</button> <button id="bench100">Benchmark 100</button> <button id="bench1000">Benchmark 1000</button> <button id="bench10000">Benchmark 10000</button> <button id="restore">Test IndexedDB 10000</button> ${precompile ? '<button id="precompiled">Test precompiled index</button>' : ''}<output></output><pre></pre><script type="module" src="/browser.mjs"></script>`)
+writeFileSync(join(app, 'index.html'), `<!doctype html><meta charset="utf-8"><button id="recovery">Test interrupted loading first</button> <button id="native">Test native</button> <button id="detect">Detect and translate</button> <label>English speech <input type="file" accept="audio/*" id="audio"></label> <button id="transcribe">Test transcription</button> <button id="wasm">Test WASM</button> <button id="webgpu">Test GPU</button> <button id="concurrent">Test concurrent canvas</button> <button id="semantic">Test semantic search</button> <button id="bench100">Benchmark 100</button> <button id="bench1000">Benchmark 1000</button> <button id="bench10000">Benchmark 10000</button> <button id="restore">Test IndexedDB 10000</button> ${precompile ? '<button id="precompiled">Test precompiled index</button>' : ''}<output></output><pre></pre><script type="module" src="/browser.mjs"></script>`)
 writeFileSync(join(app, 'browser.mjs'), readFileSync(new URL('./browser.mjs', import.meta.url)))
 writeFileSync(join(app, 'search-sample.json'), readFileSync(new URL('./fixtures/search-sample.json', import.meta.url)))
 writeFileSync(join(app, 'search-catalog.json'), readFileSync(new URL('./fixtures/search-catalog.json', import.meta.url)))
@@ -71,7 +93,7 @@ writeFileSync(join(app, 'searchBenchmark.mjs'), readFileSync(new URL('./searchBe
 await build({ root: app, configFile: false, logLevel: 'warn' })
 const output = join(app, 'dist')
 const assets = readdirSync(join(output, 'assets'))
-for (const name of ['translator', 'removeBackground', 'embedding']) {
+for (const name of ['translator', 'removeBackground', 'embedding', 'languageDetector', 'transcription']) {
     const worker = assets.find(file => file.startsWith(`${name}-`) && file.endsWith('.js'))
     assert(worker, `Missing ${name} worker`)
     assert(statSync(join(output, 'assets', worker)).size < 2_000_000, 'Unexpected inline model or WASM binary')
@@ -125,7 +147,7 @@ if (process.argv[2] === '--browser') {
         }
         let file = join(output, path)
         if (path.startsWith('/models/')) {
-            if (!/^\/models\/Xenova\/(?:modnet|opus-mt-en-it|paraphrase-multilingual-MiniLM-L12-v2)\/resolve\/[a-f0-9]{40}\/(?:onnx\/)?[\w-]+\.(?:json|onnx)$/.test(path)) {
+            if (!/^\/models\/Xenova\/(?:modnet|opus-mt-en-it|paraphrase-multilingual-MiniLM-L12-v2|whisper-tiny)\/resolve\/[a-f0-9]{40}\/(?:onnx\/)?[\w-]+\.(?:json|onnx)$/.test(path)) {
                 res.writeHead(400).end()
                 return
             }

@@ -1,8 +1,10 @@
-import type { TranslationEngine, TranslationOptions, TranslationPair, WorkerOutputEvent, WorkerProgressEvent, WorkerUpdateEvent } from './types'
+import type { LanguageDetector } from './LanguageDetector'
+import type { TranslationEngine, TranslationOptions, WorkerOutputEvent, WorkerProgressEvent, WorkerUpdateEvent } from './types'
 import { getTranslationCapabilities } from './providers/capabilities'
 import { modelPair, nativePair } from './providers/languages'
 import { NativeTranslationProvider } from './providers/NativeTranslationProvider'
 import { TransformersTranslationProvider } from './providers/TransformersTranslationProvider'
+import { resolveTranslationPair } from './translationSource'
 import { WorkerStatus } from './types'
 import { WorkerProxy } from './WorkerProxy'
 
@@ -93,16 +95,28 @@ export class Translator extends WorkerProxy {
         }, config)
     }
 
-    public async translate(text: string, config: Partial<TranslationPair> & {
+    private async detectSource(detector: LanguageDetector, text: string, to: string, signal?: AbortSignal) {
+        const request = this.lifetimeSignal(signal)
+        request.throwIfAborted()
+        const { output } = await detector.detect(text, { signal: request })
+        request.throwIfAborted()
+        const { provider, model } = this.options
+        return resolveTranslationPair(output, { to, model: provider === 'auto' ? undefined : model }).from
+    }
+
+    public async translate(text: string, config: {
+        from?: string | LanguageDetector
+        to?: string
         onProgress?: (progress: WorkerProgressEvent) => void
         onUpdate?: (update: WorkerUpdateEvent) => void
         signal?: AbortSignal
     } = {}) {
-        const from = config.from ?? this.options.from
+        const source = config.from ?? this.options.from
         const to = config.to ?? this.options.to
-        if (!from || !to) {
+        if (!source || !to) {
             throw new TypeError('Provide source and target languages')
         }
+        const from = typeof source === 'string' ? source : await this.detectSource(source, text, to, config.signal)
         const pair = { from, to }
         if (this.options.provider === 'native' || this.options.provider === 'auto') {
             const requested = nativePair(pair)
