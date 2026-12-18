@@ -104,7 +104,7 @@ async function translateOnClick(text: string) {
 }
 ```
 
-When `global: true`, only detectors with the same provider and fallback consent share a session. The last scope releases it. If you need to review the language first, use `languages.detect(text)` and confirm the proposed pair before calling `translate`.
+`languages.detector` exposes only `detect` for use as a translation source. Disposing the Vue scope cancels requests made through that handle. With `global: true`, matching provider and fallback settings share a session until the last scope releases it. If you need to review the language first, use `languages.detect(text)` and confirm the proposed pair before calling `translate`.
 
 ### Review Vue I18n files
 
@@ -112,14 +112,14 @@ Open [Examples > i18n playground](./#/examples/i18n) to compare a source locale 
 
 - Filter the original comparison by missing, identical, translated, mismatched and target-only messages. These labels describe the files, not translation quality. A draft or approval is tracked separately.
 - Edit a translation or request a suggestion. The first suggestion can download the selected engine's assets: about 129 MB plus WebAssembly for an English/Italian OPUS direction, or a browser-managed language pack when supported. No model is needed for comparison, manual edits or export. Only message text is translated, not file names or keys.
-- **Suggest all missing** fills eligible empty values throughout the catalog, not just the current page. Existing translations and drafts are not overwritten. Stop the batch to keep completed drafts. Use **Revert** to restore the original target value.
+- **Suggest all missing** fills eligible empty values throughout the catalog, not just the current page. Messages with no translatable prose are skipped. Invalid suggestions are flagged on their rows and the batch continues. Stopping the batch or encountering an engine error keeps completed drafts. Existing translations and drafts are not overwritten. Use **Revert** to restore the original target value.
 - Choose **Approve** on each changed message. Editing it revokes approval. Preview or download **Approved changes only** for a nested patch, or **Updated target locale** to keep existing values, including target-only keys. Neither mode includes unapproved edits. Use the updated target for sparse array edits; the exporter refuses to invent earlier items.
 
 The playground checks Vue I18n placeholders, literal interpolations, escapes, linked messages and plural branches again on export. Each branch must retain its own tokens, including repetitions. The editor does not convert between different plural rules. HTML, printf formats and messages over 500 characters require manual translation. Numbered printf arguments may be reordered. Unnumbered fields must stay in order.
 
 The engine skips recognized email addresses such as `help{'@'}example.org`, URLs, inline code in backticks and identifiers such as `AX-204`, `USB_H42`, `account.settings`, `apiKey` and `--force`. Put spaces around addresses: an apostrophe in `o'connor{'@'}example.org` can be part of the mailbox. Use backticks to protect ambiguous identifiers, especially those beginning with a number. Check word order around placeholders, addresses and links before approving. Syntax checks cannot verify meaning or resolve linked keys.
 
-Each input file is limited to 256 KiB, 3,000 nodes and 24 levels. A merged or reformatted export can exceed the input limits. Split large catalogs before reopening them here. Encoded key paths can contain up to 1,024 characters. Messages longer than 4,096 characters cannot be reviewed. Use string keys and quote numeric-looking strings in YAML. Non-string metadata in the target is retained when merging. Duplicate keys, conflicting structures, YAML anchors, aliases, custom tags and unsafe keys cannot be used to overwrite data. YAML formatting may be normalized. JSON cannot retain comments. Keep a backup and run the exported messages in your application before replacing a locale.
+Each input file is limited to 256 KiB, 3,000 nodes and 24 levels. A merged or reformatted export can exceed the input limits. Split large catalogs before reopening them here. Encoded key paths can contain up to 1,024 characters. Messages longer than 4,096 characters cannot be reviewed. Use string keys and quote numeric-looking strings in YAML. Non-string metadata in the target is retained when merging. If the target contains negative zero, use YAML for the merged file: JSON serialization would change it to zero. Duplicate keys, conflicting structures, YAML anchors, aliases, custom tags and unsafe keys cannot be used to overwrite data. YAML formatting may be normalized. JSON cannot retain comments. Keep a backup and run the exported messages in your application before replacing a locale.
 
 ### Choose a model
 

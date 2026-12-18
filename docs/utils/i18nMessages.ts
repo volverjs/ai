@@ -28,13 +28,25 @@ const isIdentifier = (value: string) => {
     return /\p{N}/u.test(value) || (value.includes('.') && !/^(?:\p{L}\.)+\p{L}$/u.test(value))
 }
 
-// Percent-encoded URL paths such as %20file are not printf fields.
+// Ignore encoded bytes such as %20 in URLs, not printf arguments such as %s or %12$s.
+const maskBytes = (address: string) => address.replace(/%%|%\d+\$|%[\da-f]{2}/gi, token =>
+    token === '%%' || token.endsWith('$') ? token : ' ')
+
 const formats = (message: string) => {
-    const text = message.replace(url, ' ').replace(domainPath, ' ')
+    const text = message.replace(url, maskBytes).replace(domainPath, maskBytes)
     return Array.from(text.matchAll(printf), match => match[0])
 }
 
-const addressLength = (value: string) => {
+const closingQuote = new Map([['"', '"'], ['\'', '\''], ['«', '»'], ['“', '”'], ['‘', '’'], ['「', '」'], ['『', '』']])
+
+const addressLength = (value: string, mask: string, index: number) => {
+    const close = closingQuote.get(mask[index - 1])
+    if (close) {
+        const end = mask.slice(index, index + value.length + 1).lastIndexOf(close)
+        if (end > 0) {
+            return end
+        }
+    }
     // An ASCII host can be followed by unspaced prose. Never split inside the URL path.
     const host = /^(?:(?:https?|ftp):\/\/)?[^/?#]*?\.[a-z]{2,}(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])/iu.exec(value)
     if (host && host[0].length > value.lastIndexOf('@') && !/[./?#:]/.test(value.slice(host[0].length))) {
@@ -61,7 +73,7 @@ const protectValues = (branch: string, mask: string) => {
     }
     const protectAddress = (value: string, index: number) => {
         const first = value.startsWith('\'') && mask[index + value.length] === '\'' ? 1 : 0
-        const end = addressLength(value)
+        const end = addressLength(value, mask, index)
         return value.slice(0, first) + protect(value.slice(first, end), index + first) + value.slice(end)
     }
     const remaining = mask
@@ -163,12 +175,17 @@ export const messageIssue = (source: string, value: string) => {
     return ''
 }
 
-export const canSuggest = (message: string) => message.length <= 500 && message.search(markup) < 0 && !formats(message).length
+const supportsSuggestions = (message: string) => message.length <= 500 && message.search(markup) < 0 && !formats(message).length
+
+export const canSuggest = (message: string) => supportsSuggestions(message)
+    && analyze(message).spans.some(({ start, end }) => /\p{L}/u.test(message.slice(start, end)))
+
+export class SuggestionValidationError extends Error {}
 
 export const suggestMessage = async (source: string, translate: (text: string) => Promise<string>, signal: AbortSignal) => {
     signal.throwIfAborted()
     const { spans } = analyze(source)
-    if (!canSuggest(source)) {
+    if (!supportsSuggestions(source)) {
         throw new TypeError('Review HTML, printf formats and messages over 500 characters manually.')
     }
     let result = ''
@@ -183,7 +200,7 @@ export const suggestMessage = async (source: string, translate: (text: string) =
         const translated = await translate(source.slice(first, last))
         signal.throwIfAborted()
         if (!translated.trim()) {
-            throw new Error('Empty suggestion. Enter a translation manually.')
+            throw new SuggestionValidationError('Empty suggestion. Enter a translation manually.')
         }
         result += source.slice(cursor, first) + translated.trim()
         cursor = last
@@ -191,7 +208,7 @@ export const suggestMessage = async (source: string, translate: (text: string) =
     result += source.slice(cursor)
     const issue = messageIssue(source, result)
     if (issue) {
-        throw new Error(issue)
+        throw new SuggestionValidationError(issue)
     }
     return result
 }

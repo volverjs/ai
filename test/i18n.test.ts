@@ -38,6 +38,22 @@ describe('local locale catalog', () => {
         expect(review.target.toJS()).toEqual(JSON.parse(target))
     })
 
+    it('does not silently change negative zero in untouched target metadata', () => {
+        const review = compare('open: Open', '{"keep":[-0,{"nested":-0}],"zero":0}')
+        accept(review, 'open', 'Apri')
+        expect(() => exportLocale(review, 'json', 'merged')).toThrow('YAML')
+        expect(JSON.parse(exportLocale(review, 'json', 'changes'))).toEqual({ open: 'Apri' })
+        const yaml = parseLocale(exportLocale(review, 'yaml', 'merged'), 'yaml').document.toJS()
+        expect(yaml.keep[0]).toBe(-0)
+        expect(yaml.keep[1].nested).toBe(-0)
+        expect(yaml.zero).toBe(0)
+    })
+
+    it('bounds whitespace-only targets before substituting an empty catalog', () => {
+        expect(() => compare('open: Open', ' '.repeat(maxLocaleBytes + 1))).toThrow('Target: Each file')
+        expect(compare('open: Open', ' \n ').rows[0].status).toBe('missing')
+    })
+
     it('never applies drafts or implicitly accepts a previous approval', () => {
         const review = compare()
         const greeting = row(review, 'account.greeting')
@@ -224,6 +240,32 @@ describe('vue I18n message safety', () => {
         expect(messageIssue('Amount: %1$.2f', 'Importo: %2$.2f')).not.toBe('')
         const url = 'https://example.org/a%20file'
         expect(await suggestMessage(`Open ${url}`, translate, signal)).toBe(`OPEN ${url}`)
+    })
+
+    it('checks printf order across URL boundaries without counting encoded bytes', () => {
+        const url = 'https://example.org/a%20file?id=%s'
+        const source = `Open ${url} for %d minutes`
+        const swapped = `%d minuti: apri ${url}`
+        expect(messageIssue(source, swapped)).toContain('printf')
+        expect(messageIssue(source, `Apri ${url} per %d minuti`)).toBe('')
+        expect(messageIssue('example.org/?id=%s %d', '%d example.org/?id=%s')).toContain('printf')
+        const review = compare(`open: ${source}`, '')
+        const entry = row(review, 'open')
+        editMessage(entry, swapped)
+        expect(() => approveMessage(entry)).toThrow()
+        entry.approved = swapped
+        expect(() => exportLocale(review, 'json', 'changes')).toThrow('Invalid approved message')
+    })
+
+    it('preserves punctuation inside quoted URL paths and ignores punctuation outside', async () => {
+        for (const [open, close] of ['""', '\'\'', '«»', '“”']) {
+            const url = `${open}https://example.org/topic!${close}`
+            const source = `Read ${url} now`
+            expect(messageIssue(source, `Leggi ${url.replace('!', '')} ora`)).toContain('URL')
+            expect(messageIssue(source, `Leggi ${url}.`)).toBe('')
+            expect(await suggestMessage(source, async text => text.replace('!', '').toUpperCase(), new AbortController().signal)).toContain(url)
+        }
+        expect(messageIssue('Visit www.example.org.', 'Vai a www.example.org!')).toBe('')
     })
 
     it('allows localized abbreviations, decimals, units and ordinals without unlocking technical names', async () => {

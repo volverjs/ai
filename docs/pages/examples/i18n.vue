@@ -178,16 +178,21 @@ const exportReviewed = (download: boolean) => {
         exportError.value = cause instanceof Error ? cause.message : 'Cannot export this file.'
     }
 }
+let copyId = 0
+watch(preview, () => copyId++, { flush: 'sync' })
 const copy = async () => {
+    const current = ++copyId
     const text = preview.value
+    let clipboardError = ''
     try {
         await navigator.clipboard.writeText(text)
-        copied.value = text === preview.value
     }
     catch {
-        if (text === preview.value) {
-            exportError.value = 'Clipboard unavailable. Select the preview text or download the file.'
-        }
+        clipboardError = 'Clipboard unavailable. Select the preview text or download the file.'
+    }
+    if (current === copyId && text === preview.value) {
+        copied.value = !clipboardError
+        exportError.value = clipboardError
     }
 }
 </script>
@@ -283,6 +288,9 @@ const copy = async () => {
                                     :model-value="row.draft" :disabled="busy" :spellcheck="false" :invalid="!!row.issue && !!row.draft" :invalid-label="row.issue"
                                     @update:model-value="editMessage(row, $event ?? '')"
                                 />
+                                <p v-if="row.suggestionError" class="text-14 text-danger-readable">
+                                    Suggestion skipped: {{ row.suggestionError }}
+                                </p>
                                 <div class="flex flex-wrap items-center gap-sm">
                                     <VvButton v-if="canTranslate && eligible(row)" label="Suggest" modifiers="action" :disabled="busy" @click="suggest([row])" />
                                     <VvButton v-if="changed(row)" label="Revert" modifiers="action-quiet" :disabled="busy" @click="editMessage(row, row.original ?? '')" />

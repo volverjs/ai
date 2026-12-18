@@ -15,6 +15,7 @@ export type LocaleRow = {
     draft: string
     approved?: string
     issue: string
+    suggestionError?: string
     status: 'missing' | 'existing' | 'identical' | 'mismatch' | 'extra' | 'conflict' | 'invalid'
 }
 export type LocaleReview = { target: Document, rows: LocaleRow[] }
@@ -103,12 +104,12 @@ const readMapping = (input: string, format: LocaleFormat, maxNodes: number) => {
     return { document, entries }
 }
 
-export const parseLocale = (text: string, format: LocaleFormat) => {
-    if (new TextEncoder().encode(text).length > maxLocaleBytes) {
+export const parseLocale = (text: string, format: LocaleFormat, allowBlank = false) => {
+    if (text.length > maxLocaleBytes || new TextEncoder().encode(text).length > maxLocaleBytes) {
         throw new RangeError('Each file must be at most 256 KiB.')
     }
     const input = text.codePointAt(0) === 0xFEFF ? text.slice(1) : text
-    return readMapping(input, format, maxLocaleNodes)
+    return readMapping(allowBlank && !input.trim() ? '{}' : input, format, maxLocaleNodes)
 }
 
 const statusFor = (source: string, original?: string): LocaleRow['status'] => {
@@ -137,16 +138,16 @@ const hasConflict = (path: Path, target: Map<string, Entry>) => {
 }
 
 export const compareLocales = (source: LocaleInput, target: LocaleInput): LocaleReview => {
-    const read = (input: LocaleInput, side: string) => {
+    const read = (input: LocaleInput, side: 'Source' | 'Target') => {
         try {
-            return parseLocale(input.text, input.format)
+            return parseLocale(input.text, input.format, side === 'Target')
         }
         catch (error) {
             throw new TypeError(`${side}: ${error instanceof Error ? error.message : 'Invalid locale file.'}`)
         }
     }
     const left = read(source, 'Source')
-    const right = read(target.text.trim() ? target : { ...target, text: '{}' }, 'Target')
+    const right = read(target, 'Target')
     const rows: LocaleRow[] = []
     for (const [id, { path, value }] of left.entries) {
         if (value === undefined) {
@@ -178,6 +179,7 @@ export const editMessage = (row: LocaleRow, value: string) => {
     }
     row.draft = value
     row.approved = undefined
+    row.suggestionError = undefined
     row.issue = messageIssue(row.source, value)
 }
 
@@ -200,6 +202,18 @@ const setMessage = (doc: Document, row: LocaleRow) => {
     doc.setIn(row.path, row.draft)
 }
 
+const sameData = (left: unknown, right: unknown): boolean => {
+    if (Object.is(left, right)) {
+        return true
+    }
+    if (!left || !right || typeof left !== 'object' || typeof right !== 'object' || Array.isArray(left) !== Array.isArray(right)) {
+        return false
+    }
+    const keys = Object.keys(left)
+    return keys.length === Object.keys(right).length && keys.every(key =>
+        Object.hasOwn(right, key) && sameData(Reflect.get(left, key), Reflect.get(right, key)))
+}
+
 export const exportLocale = (review: LocaleReview, format: LocaleFormat, scope: 'changes' | 'merged') => {
     const approved = review.rows.filter(reviewed)
     if (!approved.length) {
@@ -216,8 +230,8 @@ export const exportLocale = (review: LocaleReview, format: LocaleFormat, scope: 
     const output = format === 'json' ? `${JSON.stringify(data, null, 2)}\n` : doc.toString({ collectionStyle: 'block', lineWidth: 0 })
     // A formatted export may grow in bytes and contain nodes from both validated inputs.
     const restored = readMapping(output, format, maxLocaleNodes * 2).document.toJS({ maxAliasCount: 0 })
-    if (JSON.stringify(restored) !== JSON.stringify(data)) {
-        throw new Error('The output could not be round-tripped safely. Try the other format.')
+    if (!sameData(data, restored)) {
+        throw new Error(`The output changed a value. Try ${format === 'json' ? 'YAML' : 'JSON'} instead.`)
     }
     return output
 }

@@ -3,7 +3,7 @@ import type { LocaleRow } from '../utils/i18nCatalog'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { getTranslationCapabilities, Translator } from '../../src'
 import { changed, editable, editMessage } from '../utils/i18nCatalog'
-import { canSuggest, suggestMessage } from '../utils/i18nMessages'
+import { canSuggest, SuggestionValidationError, suggestMessage } from '../utils/i18nMessages'
 
 const opus = {
     'en-it': 'Xenova/opus-mt-en-it',
@@ -39,8 +39,9 @@ export const useI18nSuggestions = () => {
         native.value = 'unavailable'
     }
     onScopeDispose(reset)
-    const prepare = async (languages: TranslationPair) => {
+    const prepare = async ({ from, to }: TranslationPair) => {
         reset()
+        const languages = { from, to }
         pair = languages
         const direction = `${new Intl.Locale(pair.from).language}-${new Intl.Locale(pair.to).language}`
         if (typeof Worker !== 'undefined' && typeof WebAssembly !== 'undefined' && (direction === 'en-it' || direction === 'it-en')) {
@@ -91,6 +92,23 @@ export const useI18nSuggestions = () => {
     }
 
     const eligible = (row: LocaleRow) => editable(row) && !changed(row) && canSuggest(row.source)
+    const suggestRow = async (row: LocaleRow, translate: (text: string) => Promise<string>, signal: AbortSignal) => {
+        try {
+            const draft = await suggestMessage(row.source, translate, signal)
+            signal.throwIfAborted()
+            if (eligible(row)) {
+                editMessage(row, draft)
+            }
+        }
+        catch (error) {
+            if (signal.aborted || !(error instanceof SuggestionValidationError)) {
+                throw error
+            }
+            if (eligible(row)) {
+                row.suggestionError = error.message
+            }
+        }
+    }
     const suggest = async (rows: LocaleRow[]) => {
         if (!pair || busy.value || !canTranslate.value) {
             return
@@ -110,14 +128,12 @@ export const useI18nSuggestions = () => {
                     continue
                 }
                 message.value = `Suggesting ${index + 1} of ${pending.length}: ${row.label}`
-                const draft = await suggestMessage(row.source, translate, signal)
-                signal.throwIfAborted()
-                if (eligible(row)) {
-                    editMessage(row, draft)
-                }
+                await suggestRow(row, translate, signal)
             }
             signal.throwIfAborted()
-            message.value = 'Suggestions are drafts. Review each change before exporting.'
+            const skipped = pending.filter(row => row.suggestionError).length
+            const summary = skipped ? `${skipped} skipped. Check the flagged messages. ` : ''
+            message.value = `${summary}Suggestions are drafts. Review each change before exporting.`
         }
         catch (error) {
             if (!signal.aborted) {
