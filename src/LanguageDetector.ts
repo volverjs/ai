@@ -5,6 +5,7 @@ import { WorkerProxy } from './WorkerProxy'
 import LocalDetectorWorker from './workers/languageDetector?worker'
 
 export type LanguagePrediction = { detectedLanguage: string, confidence: number }
+export type LanguageDetectionSource = Pick<LanguageDetector, 'detect'>
 export type LanguageDetectionOptions = { provider?: 'native' | 'local' | 'auto', allowFallback?: boolean }
 export type LanguageDetectionCapabilities
     = | { native: 'available', provider: 'native', download: 'none' }

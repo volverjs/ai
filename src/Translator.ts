@@ -1,4 +1,4 @@
-import type { LanguageDetector } from './LanguageDetector'
+import type { LanguageDetectionSource } from './LanguageDetector'
 import type { TranslationEngine, TranslationOptions, WorkerOutputEvent, WorkerProgressEvent, WorkerUpdateEvent } from './types'
 import { getTranslationCapabilities } from './providers/capabilities'
 import { modelPair, nativePair } from './providers/languages'
@@ -95,7 +95,7 @@ export class Translator extends WorkerProxy {
         }, config)
     }
 
-    private async detectSource(detector: LanguageDetector, text: string, to: string, signal?: AbortSignal) {
+    private async detectSource(detector: LanguageDetectionSource, text: string, to: string, signal?: AbortSignal) {
         const request = this.lifetimeSignal(signal)
         request.throwIfAborted()
         const { output } = await detector.detect(text, { signal: request })
@@ -105,7 +105,7 @@ export class Translator extends WorkerProxy {
     }
 
     public async translate(text: string, config: {
-        from?: string | LanguageDetector
+        from?: string | LanguageDetectionSource
         to?: string
         onProgress?: (progress: WorkerProgressEvent) => void
         onUpdate?: (update: WorkerUpdateEvent) => void

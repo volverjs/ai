@@ -4,7 +4,7 @@ import { effectScope } from 'vue'
 import { getLanguageDetectionCapabilities, LanguageDetector, resolveTranslationPair, Translator } from '../src'
 import { detectLocally } from '../src/providers/localDetection'
 import { useLanguageDetector, useTranslator } from '../src/vue'
-import { controlWorkers } from './controlledWorker'
+import { captureWorkers, controlWorkers } from './controlledWorker'
 
 const auto = { provider: 'auto', allowFallback: true } as const
 const english = 'Good morning, how are you?'
@@ -151,15 +151,22 @@ describe('language fallback boundaries', () => {
             const shared = scope.run(() => useLanguageDetector({ provider: 'local', global: true }))!
             const allowed = scope.run(() => useLanguageDetector({ ...auto, global: true }))!
             const denied = scope.run(() => useLanguageDetector({ ...auto, global: true, allowFallback: 'true' as unknown as boolean }))!
-            expect(local.detector).toBe(shared.detector)
-            expect(local.detector).not.toBe(allowed.detector)
-            expect(allowed.detector).not.toBe(denied.detector)
+            expect(Object.keys(local.detector)).toEqual(['detect'])
+            expect(local.detector).not.toHaveProperty('worker')
+            expect(local.detector).not.toHaveProperty('terminate')
             vi.stubGlobal('LanguageDetector', undefined)
-            await expect(denied.init().promise).rejects.toMatchObject({ name: 'NotAllowedError' })
+            const workers = captureWorkers()
             const start = local.init().promise
-            workerOf(local.detector).emit({ status: 'ready' })
+            workers[0].emit({ status: 'ready' })
             await start
             expect(shared.provider.value).toBe('local')
+            expect(allowed.isReady.value).toBe(false)
+            const fallback = allowed.init().promise
+            await vi.waitFor(() => expect(workers).toHaveLength(2))
+            workers[1].emit({ status: 'ready' })
+            await fallback
+            await expect(denied.init().promise).rejects.toMatchObject({ name: 'NotAllowedError' })
+            expect(workers).toHaveLength(2)
         }
         finally {
             scope.stop()

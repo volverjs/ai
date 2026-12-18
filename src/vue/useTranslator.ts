@@ -1,5 +1,5 @@
 import type { Ref } from 'vue'
-import type { LanguageDetector } from '../LanguageDetector'
+import type { LanguageDetectionSource } from '../LanguageDetector'
 import type { TranslationOptions } from '../types'
 import { computed, onScopeDispose, unref, watch } from 'vue'
 import { runtimeOptions } from '../models'
@@ -33,7 +33,7 @@ export const useTranslator = (config: TranslationOptions & { global?: boolean, a
         to = options.to,
         immediate = true,
         debounce = 500,
-    }: { from?: Ref<string> | string | LanguageDetector, to?: Ref<string> | string, immediate?: boolean, debounce?: number } = {}) => {
+    }: { from?: Ref<string> | string | LanguageDetectionSource, to?: Ref<string> | string, immediate?: boolean, debounce?: number } = {}) => {
         const { run, reset, cancel: abort, ...operation } = useLatest('')
         let timeout: ReturnType<typeof setTimeout> | undefined
         const cancel = () => {

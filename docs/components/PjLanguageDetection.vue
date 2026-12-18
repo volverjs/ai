@@ -18,11 +18,15 @@ const suggestion = ref<{ name: string, code: string }>()
 let revision = 0
 
 onMounted(async () => {
-    try {
-        choice.value = await getLanguageDetectionCapabilities({ provider: 'auto' })
-        canUseLocal.value = (await getLanguageDetectionCapabilities({ provider: 'local' })).provider === 'local'
+    const [nativeSupport, localSupport] = await Promise.allSettled([
+        getLanguageDetectionCapabilities({ provider: 'native' }),
+        getLanguageDetectionCapabilities({ provider: 'local' }),
+    ])
+    canUseLocal.value = localSupport.status === 'fulfilled' && localSupport.value.provider === 'local'
+    if (nativeSupport.status === 'fulfilled') {
+        choice.value = nativeSupport.value
     }
-    catch {
+    else if (!canUseLocal.value) {
         message.value = 'Cannot check language detection support. Choose the source language manually.'
     }
 })
