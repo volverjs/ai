@@ -42,6 +42,19 @@ const segmentsFor = (chunks: Chunk[], duration: number) => {
     return segments
 }
 
+// Warm WASM can run every decoder step as a microtask. Only a task boundary lets cancel messages in.
+const allowCancellation = (model: AutomaticSpeechRecognitionPipeline['model']) => {
+    const forward = model.forward.bind(model)
+    let lastYield = performance.now()
+    model.forward = async (inputs) => {
+        if (performance.now() - lastYield >= 50) {
+            await new Promise<void>(resolve => setTimeout(resolve, 0))
+            lastYield = performance.now()
+        }
+        return forward(inputs)
+    }
+}
+
 const run = async (key: string) => {
     const job = active.get(key)
     if (!job) {
@@ -101,6 +114,7 @@ addEventListener('message', async ({ data }: MessageEvent<TranscriptionInputEven
             ...await loadOptions(model, data.options),
             progress_callback: reportProgress,
         })
+        allowCancellation(recognize.model)
         postMessage({ status: WorkerStatus.Ready })
     }
     catch (error) {

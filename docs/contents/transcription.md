@@ -54,7 +54,7 @@ async function onRecord(signal: AbortSignal, stopButton: HTMLButtonElement) {
 
 Recording stops after 120 seconds by default. Choose a positive limit up to 300 seconds. A recording is a local blob, not a live stream of transcripts. Review it before calling `transcribe`. If the browser cannot decode its recording format, try a WAV file instead.
 
-Aborting an individual transcription stops waiting, suppresses stale results and interrupts generation at the next token. Web Audio decoding or an ONNX operation already in progress may still finish. A shared initialization continues for other callers. Call `speech.terminate()` when finished with the instance to release the worker.
+Aborting a transcription stops waiting immediately and suppresses stale results. The worker periodically yields between decoder steps to receive cancellation messages. Web Audio decoding or an ONNX operation already in progress may still finish. A shared initialization continues for other callers. Call `speech.terminate()` when finished with a standalone instance to release the worker.
 
 ### Vue
 
@@ -79,7 +79,7 @@ async function onTranscribe() {
 }
 ```
 
-`mic.isLoading` includes permission and finalization. `mic.isRecording` indicates an active recorder. `mic.stop()` finishes an active recording or cancels a pending permission request. `mic.cancel()` discards a pending recording. `mic.reset()` also clears the last clip. Leaving the scope stops capture. `speech.result` contains the latest transcript; `speech.error`, `speech.isLoading` and `speech.progress` track the operation and model download. `speech.cancel()` cancels the caller's job. With `global: true`, matching scopes share the model worker, never their microphone or results.
+`mic.isLoading` includes permission and finalization. `mic.isRecording` indicates an active recorder. `mic.stop()` finishes an active recording or cancels a pending permission request. `mic.cancel()` discards a pending recording. `mic.reset()` also clears the last clip. Leaving the scope stops capture. `speech.result` contains the latest transcript; `speech.error`, `speech.isLoading` and `speech.progress` track the operation and model download. `speech.cancel()` cancels the caller's job. With `global: true`, matching scopes share a model worker but have separate result refs and microphone sessions. The composable does not expose the worker or a termination method. The last scope releases the worker. Use sharing only within a trusted application; Vue scopes are not a security boundary.
 
 ### Export and self-hosting
 

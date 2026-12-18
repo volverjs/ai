@@ -16,6 +16,10 @@ The main Chrome renderer used about 154 MiB of resident memory before the test, 
 
 After two `NotAllowedError` responses, Chrome granted microphone access on the same origin. Each of four requests returned one live audio track. The test disabled each track before handing it to the library. Stopping the recorder produced a 420 ms WebM clip that decoded to silence on the phone. Discarding a recording rejected with `AbortError`, and disposing the Vue scope left no clip. The last check simulated a late permission grant by delivering a real track after cancellation. All four tracks reached `ended`. The speech in the WebM benchmark above came from a synthetic stream, not the microphone.
 
+## 0.3.0 follow-up: cancellation in a warmed WASM worker
+
+The phone timings above predate the change to yield between decoder steps. A separate desktop test ran the compiled web worker with a Node worker adapter and the same local Whisper model. After warming up with the Italian clip, it cancelled a 39-second synthetic clip about 1.28 seconds into inference and immediately resubmitted the Italian clip. The caller received `AbortError` in about 1 ms in both runs. Before the change the worker still emitted a late result and the next clip took 8.58 seconds. With periodic yields the worker emitted no result for the cancelled key and the next clip took 1.62 seconds with the expected words. These are individual runs, not a cancellation deadline or new mobile measurements.
+
 ## 0.1.0 release checks
 
 ## Reproduction

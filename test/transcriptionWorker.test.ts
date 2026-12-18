@@ -5,7 +5,11 @@ const runtime = vi.hoisted(() => ({ pipeline: vi.fn() }))
 vi.mock('@huggingface/transformers', () => ({
     env: {},
     LogLevel: { NONE: 50 },
-    pipeline: runtime.pipeline,
+    pipeline: async (...args: unknown[]) => {
+        const recognize = await runtime.pipeline(...args)
+        recognize.model ??= { forward: async () => ({}) }
+        return recognize
+    },
     TextStreamer: class {
         constructor(_tokenizer: unknown, readonly callbacks: { token_callback_function: () => void }) {}
     },
@@ -72,6 +76,39 @@ it('does not lose the next transcription when a runtime error has a non-cloneabl
     try {
         await expect(speech.transcribe(pcm, config)).rejects.toMatchObject({ name: 'RangeError', message: 'inference failed' })
         expect((await speech.transcribe(pcm, config)).output.text).toBe('Hello')
+    }
+    finally {
+        speech.terminate()
+    }
+})
+
+it('allows a cancel message through a decoder loop that only yields microtasks', async () => {
+    const controller = new AbortController()
+    let completed = 0
+    const modelStep = { forward: async (_input: unknown) => ({}) }
+    const recognize = vi.fn().mockImplementationOnce(async (_samples, { streamer }) => {
+        let elapsed = performance.now()
+        const clock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed)
+        try {
+            setTimeout(() => controller.abort(), 0)
+            for (let i = 0; i < 10; i++) {
+                elapsed += 100
+                await modelStep.forward({})
+                streamer.callbacks.token_callback_function()
+                completed++
+            }
+            return example
+        }
+        finally {
+            clock.mockRestore()
+        }
+    }).mockResolvedValue(example)
+    runtime.pipeline.mockReset().mockResolvedValue(Object.assign(recognize, { model: modelStep }))
+    const speech = new Transcription({ model })
+    try {
+        await expect(speech.transcribe(pcm, { ...config, signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
+        expect((await speech.transcribe(pcm, config)).output.text).toBe('Hello')
+        expect(completed).toBeLessThan(10)
     }
     finally {
         speech.terminate()

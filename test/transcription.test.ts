@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope } from 'vue'
 import { formatTranscript, getInferenceCapabilities, getTranslationCapabilities, MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, models, Transcription, TRANSCRIPTION_SAMPLE_RATE, transcriptionLanguages } from '../src'
 import { useTranscription } from '../src/vue'
-import { controlWorkers } from './controlledWorker'
+import { captureWorkers, controlWorkers } from './controlledWorker'
 
 const model = 'Xenova/whisper-tiny'
 const options = { model, modelBaseUrl: '/models/', wasmBaseUrl: '/ort/' } as const
@@ -105,17 +105,25 @@ describe('speech recognition', () => {
         const a = first.run(() => useTranscription({ ...options, global: true }))!
         const b = second.run(() => useTranscription({ ...options, global: true }))!
         const c = second.run(() => useTranscription({ ...options, global: true, modelBaseUrl: '/other/' }))!
-        expect(a.transcription).toBe(b.transcription)
-        expect(a.transcription).not.toBe(c.transcription)
-        const start = a.init().promise
-        const worker = workerOf(a.transcription)
+        expect(a).not.toHaveProperty('transcription')
+        expect(a).not.toHaveProperty('worker')
+        expect(a).not.toHaveProperty('terminate')
+        const workers = captureWorkers()
+        const start = Promise.all([a.init().promise, b.init().promise, c.init().promise])
+        expect(workers).toHaveLength(2)
+        const [worker, other] = workers
         worker.emit({ status: 'ready' })
+        expect(b.isReady.value).toBe(true)
+        expect(c.isReady.value).toBe(false)
+        other.emit({ status: 'ready' })
         await start
         const stale = a.transcribe(samples, config)
         await vi.waitFor(() => expect(worker.messages).toHaveLength(2))
         first.stop()
         expect(await stale).toBeUndefined()
         expect(worker.messages[2].action).toBe('cancel')
+        expect(worker.terminate).not.toHaveBeenCalled()
+        expect(await a.transcribe(samples, config)).toBeUndefined()
         const fresh = b.transcribe(samples, config)
         await vi.waitFor(() => expect(worker.messages).toHaveLength(4))
         worker.emit({ status: 'result', key: worker.messages[3].key, output: transcript })

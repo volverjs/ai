@@ -16,9 +16,15 @@ export const useTranscription = (options: TranscriptionOptions & { global?: bool
     const { init: initialize, ...state } = useWorkerState(transcription)
     const init = () => initialize(signal => transcription.init({ signal }))
     const { run, ...operation } = useLatest<Transcript | undefined>(undefined)
+    const scope = getCurrentScope()
     const transcribe = (input: TranscriptionInput, { language }: Pick<TranscriptionRequest, 'language'>) =>
-        run(async signal => (await transcription.transcribe(input, { language, signal })).output)
-    return { transcription, init, transcribe, ...state, ...operation }
+        run(async (signal) => {
+            if (scope && !scope.active) {
+                return undefined
+            }
+            return (await transcription.transcribe(input, { language, signal })).output
+        })
+    return { init, transcribe, ...state, ...operation }
 }
 
 export const useMicrophone = () => {
