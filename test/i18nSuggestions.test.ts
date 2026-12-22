@@ -50,6 +50,36 @@ describe('locale suggestions', () => {
         expect(workers[0].terminate).toHaveBeenCalledOnce()
     })
 
+    it('recreates a failed worker on explicit retry without losing drafts or approvals', async () => {
+        const { api, scope, review, workers } = setup()
+        try {
+            await api.prepare(languages)
+            const [a, b, manual] = review.rows
+            editMessage(manual, 'Apri')
+            approveMessage(manual)
+            editMessage(b, 'Salve {0}')
+            const first = api.suggest(review.rows)
+            workers[0].dispatchEvent(new ErrorEvent('error', { message: 'worker unavailable' }))
+            await first
+            expect(api.message.value).toBe('worker unavailable')
+            expect(workers[0].terminate).toHaveBeenCalledOnce()
+            expect(workers).toHaveLength(1)
+            const retry = api.suggest(review.rows)
+            expect(workers).toHaveLength(2)
+            const second = workers[1]
+            second.emit({ status: 'ready' })
+            await vi.waitFor(() => expect(second.messages[1]?.text).toBe('Hello'))
+            second.emit({ status: 'result', key: second.messages[1].key, output: 'Ciao' })
+            await retry
+            expect(a.draft).toBe('Ciao {name}')
+            expect(b.draft).toBe('Salve {0}')
+            expect(JSON.parse(exportLocale(review, 'json', 'changes'))).toEqual({ action: 'Apri' })
+        }
+        finally {
+            scope.stop()
+        }
+    })
+
     it('skips invalid suggestions with a row error but still drafts later messages', async () => {
         const { api, scope, review, workers } = setup()
         try {

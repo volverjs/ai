@@ -40,6 +40,11 @@ const mainMenu = [{
         isNew: true,
         isDraft: false,
     }, {
+        name: 'Image OCR',
+        to: '/ocr',
+        isNew: true,
+        isDraft: false,
+    }, {
         name: 'Remove Background',
         to: '/remove-background',
         isNew: false,
@@ -65,6 +70,11 @@ const mainMenu = [{
     }, {
         name: 'Audio transcription',
         to: '/examples/transcription',
+        isNew: true,
+        isDraft: false,
+    }, {
+        name: 'Image OCR',
+        to: '/examples/ocr',
         isNew: true,
         isDraft: false,
     }, {

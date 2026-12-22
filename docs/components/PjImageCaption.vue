@@ -8,6 +8,7 @@ const hasGpu = !!globalThis.navigator?.gpu
 const caption = ref('')
 const failed = ref(false)
 const loading = ref(false)
+defineExpose({ loading })
 let worker: Worker | undefined
 const stop = () => {
     worker?.terminate()
@@ -58,7 +59,12 @@ const describe = () => {
             <p v-else-if="failed" role="alert" class="text-danger-readable">
                 Could not generate a caption. Check WebGPU support and the model download.
             </p>
-            <output v-else-if="caption">{{ caption }}</output>
+            <template v-else-if="caption">
+                <p class="text-14 text-word-2">
+                    Draft only. Check the original photo before using this description as alternative text.
+                </p>
+                <output>{{ caption }}</output>
+            </template>
         </div>
     </VvAccordion>
 </template>

@@ -3,10 +3,10 @@ import type { LanguageDetectionCapabilities } from '~/index'
 import { VvButton } from '@volverjs/ui-vue/components'
 import { onMounted, onScopeDispose, ref, watch } from 'vue'
 import PjProgress from '@/components/PjProgress.vue'
-import { getLanguageDetectionCapabilities, resolveTranslationPair } from '~/index'
+import { getLanguageDetectionCapabilities, resolveSourceLanguage, resolveTranslationPair } from '~/index'
 import { useLanguageDetector } from '~/vue'
 
-const props = defineProps<{ text: string, from: string, to: string, model: string }>()
+const props = defineProps<{ text: string, from: string, to?: string, model?: string, languages?: readonly string[] }>()
 const emit = defineEmits<{ apply: [source: string] }>()
 const browser = useLanguageDetector()
 const local = useLanguageDetector({ provider: 'local' })
@@ -60,10 +60,16 @@ const detect = async (engine: 'native' | 'local') => {
             message.value = 'Detection failed. Choose the source language manually.'
             return
         }
-        const pair = resolveTranslationPair(predictions, { to: props.to, model: props.model })
+        const code = props.to === undefined
+            ? new Intl.Locale(resolveSourceLanguage(predictions)).language
+            : resolveTranslationPair(predictions, { to: props.to, model: props.model }).from
         const language = predictions[0].detectedLanguage
         const name = new Intl.DisplayNames(['en'], { type: 'language' }).of(language) ?? language
-        suggestion.value = { name, code: pair.from }
+        if (props.languages && !props.languages.includes(code)) {
+            message.value = `Detected ${name}. Choose a supported source language manually.`
+            return
+        }
+        suggestion.value = { name, code }
     }
     catch (error) {
         if (current === revision) {

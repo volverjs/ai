@@ -4,6 +4,7 @@ import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { getTranslationCapabilities, Translator } from '../../src'
 import { changed, editable, editMessage } from '../utils/i18nCatalog'
 import { canSuggest, SuggestionValidationError, suggestMessage } from '../utils/i18nMessages'
+import { useGlossary } from './useGlossary'
 
 const opus = {
     'en-it': 'Xenova/opus-mt-en-it',
@@ -11,6 +12,7 @@ const opus = {
 } as const
 
 export const useI18nSuggestions = () => {
+    const glossary = useGlossary()
     const model = ref<string>()
     const native = ref<'ready' | 'download' | 'checking' | 'unavailable'>('unavailable')
     const engine = ref<'opus' | 'native'>('opus')
@@ -34,6 +36,7 @@ export const useI18nSuggestions = () => {
     watch(engine, release, { flush: 'sync' })
     const reset = () => {
         release()
+        glossary.reset()
         pair = undefined
         model.value = undefined
         native.value = 'unavailable'
@@ -69,16 +72,21 @@ export const useI18nSuggestions = () => {
 
     const createBatchTranslator = (languages: TranslationPair, signal: AbortSignal) => {
         const cache = new Map<string, string>()
+        const terms = glossary.options.value
         return async (text: string) => {
             signal.throwIfAborted()
             const previous = cache.get(text)
             if (previous !== undefined) {
                 return previous
             }
+            if (translator?.terminated) {
+                translator = undefined
+            }
             translator ??= new Translator(engine.value === 'native'
                 ? { ...languages, provider: 'native' }
                 : { ...languages, provider: 'transformers', model: model.value })
             const { output } = await translator.translate(text, {
+                ...terms,
                 signal,
                 onProgress: (event) => {
                     if (!signal.aborted) {
@@ -110,7 +118,7 @@ export const useI18nSuggestions = () => {
         }
     }
     const suggest = async (rows: LocaleRow[]) => {
-        if (!pair || busy.value || !canTranslate.value) {
+        if (!pair || busy.value || !canTranslate.value || glossary.error.value) {
             return
         }
         const pending = rows.filter(eligible)
@@ -151,5 +159,5 @@ export const useI18nSuggestions = () => {
         release()
         message.value = 'Stopped. Completed drafts are still available for review.'
     }
-    return { prepare, reset, suggest, cancel, eligible, busy, canTranslate, engine, native, model, message, progress }
+    return { prepare, reset, suggest, cancel, eligible, busy, canTranslate, engine, native, model, message, progress, glossary }
 }
