@@ -1,4 +1,5 @@
 export * from './embedding'
+export * from './ocr'
 export * from './removeBackground'
 export * from './transcription'
 export * from './translation'

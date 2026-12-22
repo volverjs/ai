@@ -3,7 +3,7 @@
     "type": "module",
     "version": "0.0.0",
     "packageManager": "pnpm@10.34.10",
-    "description": "On-device language detection, translation, audio transcription, semantic and hybrid search, embeddings and background removal for TypeScript and Vue applications",
+    "description": "On-device OCR, document scanning, translation, language detection, audio transcription, semantic and hybrid search, embeddings and background removal for TypeScript and Vue applications",
     "author": "8 wave S.r.l.",
     "license": "MIT",
     "homepage": "https://github.com/volverjs/ai",
@@ -22,6 +22,9 @@
         "language detection",
         "speech recognition",
         "audio transcription",
+        "ocr",
+        "document scanning",
+        "background removal",
         "Transformers.js",
         "web workers"
     ],
@@ -53,8 +56,10 @@
     },
     "files": [
         "*.d.ts",
+        "CREDITS.md",
+        "LICENSE",
         "dist",
-        "public/licenses/eld.txt",
+        "public/licenses/*.txt",
         "src"
     ],
     "engines": {
@@ -73,6 +78,7 @@
         "test:package": "node test/package.mjs && node test/precompile.mjs",
         "test:browser": "node test/package.mjs --browser",
         "bench:search": "node test/benchmark-search.mjs",
+        "bench:vision": "node --experimental-strip-types test/benchmark-vision.mjs",
         "precompile:search": "node scripts/precompile-search.mjs",
         "test-vitest": "vitest run",
         "test-vitest-watch": "vitest",
@@ -112,6 +118,7 @@
         "stylelint": "^18.2.0",
         "stylelint-config-recommended-vue": "^2.0.0",
         "stylelint-config-standard-scss": "^18.0.0",
+        "tesseract.js-core": "6.1.2",
         "typescript": "~6.0.3",
         "vite": "^8.4.4",
         "vite-plugin-markdown": "^2.2.0",

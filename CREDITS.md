@@ -1,13 +1,13 @@
 # Credits
-This application uses Open Source components. You can find the source code of their open source projects along with license information below. We acknowledge and are grateful to these developers for their contributions to open source.
+The [MIT license](LICENSE) covers the library code. The bundled components below retain their own licenses. Model weights and runtime binaries are separate downloads and are not licensed by the library's MIT license.
 
--------------------------------------------------------------------------------
+## ONNX Runtime
 
-## Project
-@huggingface/transformers
+The embedding, translation, transcription and background removal workers include code from [ONNX Runtime Web and ONNX Runtime Common](https://github.com/microsoft/onnxruntime). Copyright (c) Microsoft Corporation. The [MIT license](public/licenses/onnxruntime.txt) is included in the package and documentation site.
 
-### Source
-https://github.com/xenova/transformers.js
+## Transformers.js
+
+The same workers bundle [@huggingface/transformers](https://github.com/huggingface/transformers.js) 4.3.2 under Apache 2.0. This distribution modifies the web runtime queues so a failed load or inference does not prevent subsequent work.
 
 ### License
 
@@ -222,6 +222,10 @@ The documentation playground uses [Papa Parse](https://github.com/mholt/PapaPars
 ## Vue I18n and YAML
 
 The i18n playground parses Vue messages with [@intlify/message-compiler and @intlify/shared](https://github.com/intlify/vue-i18n) ([MIT license](public/licenses/intlify.txt)). It reads and writes locale documents with [yaml](https://github.com/eemeli/yaml) ([ISC license](public/licenses/yaml.txt)).
+
+## Optical character recognition
+
+The OCR worker bundles the JavaScript loader from [Tesseract.js-core](https://github.com/naptha/tesseract.js-core) 6.1.2 ([Apache 2.0](public/licenses/tesseract.txt)). Its LSTM WebAssembly binary and [Tesseract language data](https://github.com/tesseract-ocr/tessdata_fast) are separate downloads. The compressed English and Italian files use the `4.0.0_best_int` variants from `@tesseract.js-data/eng` and `@tesseract.js-data/ita` 1.0.0. The npm wrappers declare MIT; review the upstream Apache 2.0 terms before redistributing language data.
 
 ## Efficient Language Detector
 

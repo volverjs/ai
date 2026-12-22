@@ -2,7 +2,12 @@ import type { RuntimeOptions } from '../models'
 
 export type TranslationPair = { from: string, to: string }
 export type TranslationEngine = 'native' | 'transformers'
-export type TranslationOptions = RuntimeOptions & (
+export type TranslationGlossary = Readonly<Record<string, string>>
+export type GlossaryOptions = {
+    glossary?: TranslationGlossary
+    calendarGlossary?: boolean
+}
+export type TranslationOptions = RuntimeOptions & GlossaryOptions & (
     | { provider?: 'transformers', model?: string, from?: string, to?: string }
     | (TranslationPair & { provider: 'native', model?: never })
     | (TranslationPair & { provider: 'auto', model?: string, allowFallback?: boolean })

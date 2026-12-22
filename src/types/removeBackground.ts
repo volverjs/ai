@@ -1,6 +1,16 @@
 import type { ImageOptions } from '../models'
 import type { WorkerResultEvent } from './worker'
 
+export const MAX_IMAGE_BYTES = 25 * 1024 * 1024
+export const MAX_IMAGE_PIXELS = 4096 * 4096
+export const MAX_IMAGE_SIDE = 8192
+
+export type RemoveBackgroundSource = string | Blob
+export type RemoveBackgroundEncoding = {
+    type?: 'image/jpeg' | 'image/png' | 'image/webp'
+    quality?: number
+}
+
 export enum RemoveBackgroundAction {
     Init = 'init',
     Predict = 'predict',
@@ -15,10 +25,7 @@ export type RemoveBackgroundPredictEvent = {
     action: RemoveBackgroundAction.Predict
     url: string
     render?: boolean
-    config?: {
-        type?: 'image/jpeg' | 'image/png' | 'image/webp'
-        quality?: number
-    }
+    config?: RemoveBackgroundEncoding
     key: string
 }
 

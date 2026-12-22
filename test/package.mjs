@@ -17,10 +17,38 @@ writeFileSync(join(app, 'package.json'), JSON.stringify({ type: 'module', privat
 run('npm', ['install', '--prefix', app, '--offline', '--ignore-scripts', '--no-audit', '--no-fund', join(app, archive)])
 const deps = join(app, 'node_modules')
 assert(!existsSync(join(deps, 'vue')) && !existsSync(join(deps, '@huggingface/transformers')) && !existsSync(join(deps, 'eld')))
-assert(existsSync(join(deps, '@volverjs/ai/public/licenses/eld.txt')))
+const notices = ['LICENSE', 'CREDITS.md', ...['eld', 'intlify', 'onnxruntime', 'papaparse', 'tesseract', 'yaml'].map(name => `public/licenses/${name}.txt`)]
+for (const file of notices) {
+    assert.deepEqual(readFileSync(join(deps, '@volverjs/ai', file)), readFileSync(file), `Missing or changed notice: ${file}`)
+}
+assert.match(readFileSync(join(deps, '@volverjs/ai/public/licenses/onnxruntime.txt'), 'utf8'), /Copyright \(c\) Microsoft Corporation/)
+assert(readFileSync(join(deps, '@volverjs/ai/CREDITS.md'), 'utf8').includes(readFileSync('node_modules/@huggingface/transformers/LICENSE', 'utf8').trim()))
+assert(!existsSync(join(deps, 'tesseract.js-core')))
+assert(!readdirSync(join(deps, '@volverjs/ai'), { recursive: true }).some(file => /\.(?:wasm|onnx|traineddata(?:\.gz)?)$/.test(file)))
 const entry = join(app, 'check.ts')
 const check = () => run('tsc', ['--ignoreConfig', '--strict', '--module', 'esnext', '--moduleResolution', 'bundler', '--target', 'es2022', '--noEmit', entry])
 const core = `import { Embedding, LanguageDetector, SemanticSearch, Transcription, Translator, RemoveBackground, formatTranscript, getLanguageDetectionCapabilities, getTranslationCapabilities, models, startMicrophone } from '@volverjs/ai'
+import { Ocr, ocrAssets, type OcrResult, type OcrTranslation, resolveSourceLanguage, translateOcr } from '@volverjs/ai'
+import { prepareDocument, startCamera, type DocumentCorners } from '@volverjs/ai'
+const camera = await startCamera(document.createElement('video'), { facingMode: 'environment' })
+const pageCorners: DocumentCorners = [{x: 0.1, y: 0}, {x: 0.9, y: 0}, {x: 1, y: 1}, {x: 0, y: 1}]
+const scan: Blob = await prepareDocument(await camera.capture(), { corners: pageCorners, enhance: true })
+const reader = new Ocr({ language: 'it', assetBaseUrl: '/ocr' })
+const photo = new File(['image'], 'photo.png', { type: 'image/png' })
+const recognized: OcrResult = (await reader.recognize(photo, { layout: 'line' })).output
+const width: number = recognized.words[0].width
+const sourceLanguage: string = resolveSourceLanguage([{ detectedLanguage: 'it', confidence: 1 }])
+import { createGlossary, type TranslationGlossary } from '@volverjs/ai'
+const glossary: TranslationGlossary = createGlossary({ 'Codice articolo': 'Item code' })
+const documentTranslator = new Translator({ model: 'Xenova/opus-mt-it-en', glossary })
+const translatedPage: OcrTranslation = await translateOcr(recognized, documentTranslator, { from: sourceLanguage, to: 'en', calendarGlossary: true })
+const translatedDay: string = (await documentTranslator.translate('Martedì', { from: 'it', to: 'en', glossary: { Martedì: 'Tue' } })).output
+// @ts-expect-error Glossary values are literal strings.
+createGlossary({ Tuesday: 2 })
+const size: number = ocrAssets.core.bytes + ocrAssets.it.bytes
+// @ts-expect-error OCR never accepts a remote URL.
+reader.recognize('https://example.org/photo.png')
+reader.terminate()
 const speech = new Transcription({ model: 'Xenova/whisper-tiny' })
 const recording = await startMicrophone({ maxSeconds: 30 })
 recording.stop()
@@ -51,7 +79,14 @@ const vector: Float32Array = (await encoder.embed('refund')).output[0]
 const options = { provider: 'auto', from: 'en', to: 'it', model: 'Xenova/opus-mt-en-it', allowFallback: true } as const
 const info = await getTranslationCapabilities(options)
 const text: string = (await new Translator(options).translate('Good morning')).output
-const image: Blob = (await new RemoveBackground().predict('blob:local')).output
+const remover = new RemoveBackground()
+const image: Blob = (await remover.predict('blob:local')).output
+const local: Blob = (await remover.predict(new File([image], 'photo.png'))).output
+for await (const { index, output } of remover.predictBatch([local, '/sample.jpg'], { type: 'image/webp' })) {
+    const item: [number, Blob] = [index, output]
+}
+// @ts-expect-error A batch must never bind a canvas.
+remover.predictBatch([image], { canvas: document.createElement('canvas') })
 const revision: string = models['Xenova/modnet'].revision`
 writeFileSync(entry, core)
 check()
@@ -59,6 +94,17 @@ symlinkSync(realpathSync('node_modules/vue'), join(deps, 'vue'), 'junction')
 writeFileSync(entry, `${core}
 import { useEmbedding, useLanguageDetector, useMicrophone, useSemanticCombobox, useSemanticSearch, useTranscription, useTranslator, useRemoveBackground } from '@volverjs/ai/vue'
 import { ref } from 'vue'
+import { useCamera, useOcr, useOcrTranslator } from '@volverjs/ai/vue'
+const uiCamera = useCamera()
+await uiCamera.start(document.createElement('video'))
+const captured: Blob | undefined = await uiCamera.capture()
+uiCamera.stop()
+const reviewed = useOcrTranslator({ to: 'en', model: 'Xenova/opus-mt-it-en', glossary })
+await reviewed.translate({ text: recognized.text, language: recognized.language }, { calendarGlossary: false })
+const translatedText: string | undefined = reviewed.result.value?.text
+const uiReader = useOcr({ language: 'en', global: true })
+await uiReader.recognize(photo)
+const read: string | undefined = uiReader.result.value?.text
 const mic = useMicrophone()
 const voice = useTranscription({ model: 'Xenova/whisper-tiny', global: true })
 const words: string | undefined = (await voice.transcribe(new Float32Array(16000), { language: 'en' }))?.text
@@ -82,10 +128,12 @@ const comparedTitle: string | undefined = ui.comparison.value?.hybrid[0]?.item.t
 const firstTitle: string = ui.results.value[0].item.title
 const vectors: Float32Array[] = useEmbedding({ model }).result.value
 const result: string = useTranslator(options).translate(ref('Hello')).result.value
-const url: string | undefined = useRemoveBackground().predict(ref('blob:local')).resultUrl.value`)
+const cutouts = useRemoveBackground()
+const url: string | undefined = cutouts.predict(ref('blob:local')).resultUrl.value
+const batch: AsyncIterable<{ index: number, output: Blob }> = cutouts.predictBatch([image])`)
 check()
 const precompile = process.argv[2] === '--browser' && process.argv[4] === '--precompile'
-writeFileSync(join(app, 'index.html'), `<!doctype html><meta charset="utf-8"><button id="recovery">Test interrupted loading first</button> <button id="native">Test native</button> <button id="detect">Detect and translate</button> <label>English speech <input type="file" accept="audio/*" id="audio"></label> <button id="transcribe">Test transcription</button> <button id="wasm">Test WASM</button> <button id="webgpu">Test GPU</button> <button id="concurrent">Test concurrent canvas</button> <button id="semantic">Test semantic search</button> <button id="bench100">Benchmark 100</button> <button id="bench1000">Benchmark 1000</button> <button id="bench10000">Benchmark 10000</button> <button id="restore">Test IndexedDB 10000</button> ${precompile ? '<button id="precompiled">Test precompiled index</button>' : ''}<output></output><pre></pre><script type="module" src="/browser.mjs"></script>`)
+writeFileSync(join(app, 'index.html'), `<!doctype html><meta charset="utf-8"><button id="recovery">Test interrupted loading first</button> <button id="native">Test native</button> <button id="detect">Detect and translate</button> <label>English speech <input type="file" accept="audio/*" id="audio"></label> <button id="transcribe">Test transcription</button> <button id="wasm">Test WASM</button> <button id="webgpu">Test GPU</button> <button id="concurrent">Test concurrent canvas</button> <button id="ocr">Test OCR</button> <button id="semantic">Test semantic search</button> <button id="bench100">Benchmark 100</button> <button id="bench1000">Benchmark 1000</button> <button id="bench10000">Benchmark 10000</button> <button id="restore">Test IndexedDB 10000</button> ${precompile ? '<button id="precompiled">Test precompiled index</button>' : ''}<output></output><pre></pre><script type="module" src="/browser.mjs"></script>`)
 writeFileSync(join(app, 'browser.mjs'), readFileSync(new URL('./browser.mjs', import.meta.url)))
 writeFileSync(join(app, 'search-sample.json'), readFileSync(new URL('./fixtures/search-sample.json', import.meta.url)))
 writeFileSync(join(app, 'search-catalog.json'), readFileSync(new URL('./fixtures/search-catalog.json', import.meta.url)))
@@ -93,7 +141,7 @@ writeFileSync(join(app, 'searchBenchmark.mjs'), readFileSync(new URL('./searchBe
 await build({ root: app, configFile: false, logLevel: 'warn' })
 const output = join(app, 'dist')
 const assets = readdirSync(join(output, 'assets'))
-for (const name of ['translator', 'removeBackground', 'embedding', 'languageDetector', 'transcription']) {
+for (const name of ['translator', 'removeBackground', 'embedding', 'languageDetector', 'transcription', 'ocr', 'documentScan']) {
     const worker = assets.find(file => file.startsWith(`${name}-`) && file.endsWith('.js'))
     assert(worker, `Missing ${name} worker`)
     assert(statSync(join(output, 'assets', worker)).size < 2_000_000, 'Unexpected inline model or WASM binary')
@@ -147,7 +195,8 @@ if (process.argv[2] === '--browser') {
         }
         let file = join(output, path)
         if (path.startsWith('/models/')) {
-            if (!/^\/models\/Xenova\/(?:modnet|opus-mt-en-it|paraphrase-multilingual-MiniLM-L12-v2|whisper-tiny)\/resolve\/[a-f0-9]{40}\/(?:onnx\/)?[\w-]+\.(?:json|onnx)$/.test(path)) {
+            const visionAsset = /^\/models\/ocr\/(?:tesseract-core-lstm\.wasm|(?:ita|eng)\.traineddata\.gz)$/.test(path)
+            if (!visionAsset && !/^\/models\/Xenova\/(?:modnet|opus-mt-en-it|paraphrase-multilingual-MiniLM-L12-v2|whisper-tiny)\/resolve\/[a-f0-9]{40}\/(?:onnx\/)?[\w-]+\.(?:json|onnx)$/.test(path)) {
                 res.writeHead(400).end()
                 return
             }

@@ -1,4 +1,4 @@
-import { Embedding, formatTranscript, getInferenceCapabilities, getTranslationCapabilities, LanguageDetector, models, RemoveBackground, SemanticSearch, Transcription, Translator } from '@volverjs/ai'
+import { Embedding, formatTranscript, getInferenceCapabilities, getTranslationCapabilities, LanguageDetector, models, Ocr, prepareDocument, RemoveBackground, SemanticSearch, Transcription, Translator } from '@volverjs/ai'
 import catalog from './search-catalog.json'
 import sample from './search-sample.json'
 import { benchmark, corpus } from './searchBenchmark.mjs'
@@ -107,6 +107,60 @@ const remove = async (device) => {
     }
 }
 
+const ocr = async () => {
+    const source = document.createElement('canvas')
+    source.width = 800
+    source.height = 480
+    const context = source.getContext('2d')
+    const png = () => new Promise(resolve => source.toBlob(resolve))
+    const blank = await png()
+    context.fillStyle = '#162e37'
+    context.font = '76px Arial, sans-serif'
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    for (const [language, lines] of [['it', ['Nuovo orario', 'Lunedì 9:30']], ['en', ['OPEN TODAY']]]) {
+        context.clearRect(0, 0, 800, 480)
+        lines.forEach((text, i) => context.fillText(text, 400, 190 + i * 100))
+        const image = await png()
+        const reader = new Ocr({ language, assetBaseUrl: '/models/ocr' })
+        try {
+            await reader.init()
+            const abort = new AbortController()
+            const first = reader.recognize(image, { signal: abort.signal })
+            await Promise.resolve()
+            abort.abort()
+            check(await first.then(() => false, cause => cause.name === 'AbortError'), 'Expected OCR abort')
+            const { output } = await reader.recognize(image)
+            check(output.text === lines.join('\n'), 'Unexpected OCR text')
+            check(output.words.length === lines.length * 2 && output.confidence > 0, 'Missing OCR word boxes')
+            const sideways = document.createElement('canvas')
+            sideways.width = source.height
+            sideways.height = source.width
+            const rotated = sideways.getContext('2d')
+            rotated.translate(sideways.width, 0)
+            rotated.rotate(Math.PI / 2)
+            rotated.drawImage(source, 0, 0)
+            const photo = await new Promise(resolve => sideways.toBlob(resolve))
+            const upright = await reader.recognize(photo, { rotation: 270 })
+            check(upright.output.text === output.text && upright.output.width === source.width && upright.output.height === source.height, 'Incorrect OCR rotation')
+            const page = await prepareDocument(image, { enhance: true, corners: [
+                { x: 0.05, y: 0.1 },
+                { x: 0.95, y: 0.1 },
+                { x: 0.95, y: 0.9 },
+                { x: 0.05, y: 0.9 },
+            ] })
+            const cropped = await reader.recognize(page)
+            check(cropped.output.text === output.text && cropped.output.width === 720 && cropped.output.height === 384, 'Incorrect document scan')
+            const empty = await reader.recognize(blank)
+            check(empty.output.text === '' && empty.output.confidence === null, 'Expected empty OCR result')
+            report({ language, words: output.words.length, confidence: output.confidence })
+        }
+        finally {
+            reader.terminate()
+        }
+    }
+}
+
 const concurrent = async () => {
     const target = document.createElement('canvas')
     const processor = new RemoveBackground({ ...mirror, device: 'wasm' })
@@ -143,7 +197,27 @@ const concurrent = async () => {
             await new Promise(resolve => setTimeout(resolve, 25))
         }
         check(target.width === 128 && target.height === 128, `Unexpected canvas dimensions: ${target.width}x${target.height}`)
-        report({ sizes, canvas: target.width })
+        const example = document.createElement('canvas')
+        example.width = 120
+        example.height = 96
+        const context = example.getContext('2d')
+        context.fillStyle = 'rgba(0, 0, 0, 0.5)'
+        context.fillRect(0, 0, 60, 96)
+        const photo = await new Promise(resolve => example.toBlob(resolve))
+        const batch = []
+        for await (const { index, output } of processor.predictBatch([photo, photo])) {
+            check(index === batch.length && output.type === 'image/png', 'Unexpected batch result')
+            const image = await createImageBitmap(output)
+            check(image.width === 120 && image.height === 96, 'Unexpected batch size')
+            context.clearRect(0, 0, 120, 96)
+            context.drawImage(image, 0, 0)
+            image.close()
+            const data = context.getImageData(0, 0, 120, 96).data
+            check(data.every((value, i) => i % 4 !== 3 || value <= (Math.floor(i / 4) % 120 < 60 ? 128 : 0)), 'Increased source alpha')
+            batch.push(output.size)
+        }
+        check(batch.length === 2 && target.width === 128 && target.height === 128, 'Batch changed the canvas')
+        report({ sizes, canvas: target.width, batch })
     }
     finally {
         processor.terminate()
@@ -293,6 +367,9 @@ const run = async (name) => {
         }
         else if (name === 'transcribe') {
             await transcribe()
+        }
+        else if (name === 'ocr') {
+            await ocr()
         }
         else if (name === 'concurrent') {
             await concurrent()

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { effectScope, nextTick, ref, watch } from 'vue'
+import { createApp, effectScope, h, nextTick, ref, watch } from 'vue'
 import { useRemoveBackground, useTranslator } from '../src/vue'
 import { controlWorkers } from './controlledWorker'
 
@@ -184,6 +184,61 @@ describe('latest request wins', () => {
         worker.emit(ready)
         await vi.advanceTimersByTimeAsync(10)
         expect(worker.messages).toHaveLength(1)
+    })
+
+    it('waits for a conditional preview to mount and paints both the first and next image', async () => {
+        const source = ref<string>()
+        const canvas = ref<HTMLCanvasElement>()
+        const putImageData = vi.fn()
+        const transfer = vi.fn(() => ({ getContext: () => ({ putImageData }) }))
+        let api!: ReturnType<typeof useRemoveBackground>
+        let job!: ReturnType<typeof api.predict>
+        const app = createApp({
+            setup() {
+                api = useRemoveBackground()
+                job = api.predict(source, { canvas })
+                const onVnodeMounted = () => {
+                    Object.defineProperty(canvas.value!, 'transferControlToOffscreen', { value: transfer })
+                }
+                return () => source.value ? h('canvas', { ref: canvas, onVnodeMounted }) : null
+            },
+        })
+        app.mount(document.createElement('main'))
+        try {
+            const worker = workerOf(api.backgroundRemover)
+            source.value = 'first.png'
+            await vi.waitFor(() => expect(worker.messages[0]?.action).toBe('init'))
+            worker.emit(ready)
+            for (const index of [1, 2]) {
+                if (index === 2) {
+                    source.value = 'next.png'
+                }
+                await vi.waitFor(() => expect(worker.messages[index]?.render).toBe(true))
+                worker.emit({ status: 'result', key: worker.messages[index].key, output: new Blob(['image']), pixels: { width: 1, height: 1 } })
+                await job.promise.value
+                expect(job.error.value).toBeUndefined()
+                expect(putImageData).toHaveBeenCalledTimes(index)
+            }
+            expect(transfer).toHaveBeenCalledOnce()
+        }
+        finally {
+            app.unmount()
+        }
+    })
+
+    it('does not silently start a blob-only job when a requested canvas is cancelled or absent', async () => {
+        const canvas = ref<HTMLCanvasElement>()
+        const api = setup(() => useRemoveBackground())
+        const job = setup(() => api.predict('test.png', { canvas, immediate: false }))
+        const worker = workerOf(api.backgroundRemover)
+        const pending = job.execute()
+        job.cancel()
+        await pending
+        expect(job.error.value).toBeUndefined()
+        await job.execute()
+        expect(job.error.value?.name).toBe('InvalidStateError')
+        await expect(api.init({ canvas }).promise).rejects.toMatchObject({ name: 'InvalidStateError' })
+        expect(worker.messages).toEqual([])
     })
 
     it('keeps the original binding and drops a stale init error after a rejected canvas switch', async () => {

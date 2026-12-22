@@ -1,21 +1,34 @@
 import type { LanguageDetectionSource } from './LanguageDetector'
-import type { TranslationEngine, TranslationOptions, WorkerOutputEvent, WorkerProgressEvent, WorkerUpdateEvent } from './types'
+import type { GlossaryOptions, TranslationEngine, TranslationOptions, TranslationPair, WorkerOutputEvent, WorkerProgressEvent, WorkerResultEvent, WorkerUpdateEvent } from './types'
+import { createGlossary, glossaryParts, translatorGlossaries } from './glossary'
 import { getTranslationCapabilities } from './providers/capabilities'
 import { modelPair, nativePair } from './providers/languages'
+import { nativeBlocked } from './providers/native'
 import { NativeTranslationProvider } from './providers/NativeTranslationProvider'
-import { TransformersTranslationProvider } from './providers/TransformersTranslationProvider'
+import { requireTranslationModel, TransformersTranslationProvider } from './providers/TransformersTranslationProvider'
 import { resolveTranslationPair } from './translationSource'
 import { WorkerStatus } from './types'
 import { WorkerProxy } from './WorkerProxy'
+
+export type TranslationRequest = GlossaryOptions & {
+    from?: string | LanguageDetectionSource
+    to?: string
+    onProgress?: (progress: WorkerProgressEvent) => void
+    onUpdate?: (update: WorkerUpdateEvent) => void
+    signal?: AbortSignal
+}
 
 export class Translator extends WorkerProxy {
     private readonly options: TranslationOptions
     private native?: NativeTranslationProvider
     private transformers?: TransformersTranslationProvider
 
-    constructor(options: TranslationOptions = {}) {
+    constructor({ glossary, ...options }: TranslationOptions = {}) {
         super()
-        this.options = { ...options }
+        this.options = options
+        if (glossary !== undefined) {
+            translatorGlossaries.set(this, createGlossary(glossary))
+        }
         if (!options.provider || options.provider === 'transformers') {
             this.attachTransformers()
         }
@@ -104,20 +117,7 @@ export class Translator extends WorkerProxy {
         return resolveTranslationPair(output, { to, model: provider === 'auto' ? undefined : model }).from
     }
 
-    public async translate(text: string, config: {
-        from?: string | LanguageDetectionSource
-        to?: string
-        onProgress?: (progress: WorkerProgressEvent) => void
-        onUpdate?: (update: WorkerUpdateEvent) => void
-        signal?: AbortSignal
-    } = {}) {
-        const source = config.from ?? this.options.from
-        const to = config.to ?? this.options.to
-        if (!source || !to) {
-            throw new TypeError('Provide source and target languages')
-        }
-        const from = typeof source === 'string' ? source : await this.detectSource(source, text, to, config.signal)
-        const pair = { from, to }
+    private validatePair(pair: TranslationPair) {
         if (this.options.provider === 'native' || this.options.provider === 'auto') {
             const requested = nativePair(pair)
             const bound = nativePair(this.options)
@@ -126,8 +126,59 @@ export class Translator extends WorkerProxy {
             }
         }
         else {
-            modelPair(pair, this.options.model)
+            modelPair(pair, requireTranslationModel(this.options.model))
         }
+    }
+
+    public async translate(text: string, request: TranslationRequest = {}): Promise<WorkerResultEvent<string>> {
+        const config = { ...request }
+        const source = config.from ?? this.options.from
+        const to = config.to ?? this.options.to
+        if (!source || !to) {
+            throw new TypeError('Provide source and target languages')
+        }
+        const signal = this.lifetimeSignal(config.signal)
+        signal.throwIfAborted()
+        const terms = config.glossary === undefined ? translatorGlossaries.get(this) : createGlossary(config.glossary)
+        const calendar = config.calendarGlossary ?? this.options.calendarGlossary ?? true
+        const from = typeof source === 'string' ? source : await this.detectSource(source, text, to, config.signal)
+        const pair = { from, to }
+        this.validatePair(pair)
+        const parts = glossaryParts(text, pair, terms, calendar)
+        if (!parts) {
+            return this.translateText(text, pair, config)
+        }
+        if ((this.options.provider === 'native' || this.options.provider === 'auto') && nativeBlocked('translator')) {
+            throw new DOMException('Translation is blocked by Permissions Policy', 'NotAllowedError')
+        }
+        const key = crypto.randomUUID()
+        const cache = new Map<string, string>()
+        let output = ''
+        for (const part of parts) {
+            const known = part.translate ? cache.get(part.text) : part.text
+            if (known !== undefined) {
+                output += known
+                continue
+            }
+            const prefix = output
+            const result = await this.translateText(part.text, pair, {
+                ...config,
+                signal,
+                onUpdate: event => config.onUpdate?.({ ...event, key, output: prefix + event.output.trim() }),
+            })
+            signal.throwIfAborted()
+            const translated = result.output.trim()
+            if (!translated) {
+                throw new Error('Empty translation for text next to a glossary term')
+            }
+            cache.set(part.text, translated)
+            output += translated
+        }
+        signal.throwIfAborted()
+        return { status: WorkerStatus.Result, key, output }
+    }
+
+    private async translateText(text: string, pair: TranslationPair, config: TranslationRequest) {
         await this.init(config)
         return this.request((key) => {
             if (this.native) {
