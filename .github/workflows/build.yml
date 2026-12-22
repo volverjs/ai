@@ -10,11 +10,11 @@ jobs:
             pages: read
         runs-on: ubuntu-latest
         steps:
-            - uses: actions/checkout@v6
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
               with:
                   persist-credentials: false
             - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-            - uses: actions/setup-node@v6
+            - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
               with:
                   node-version: 24
                   cache: pnpm
@@ -32,16 +32,16 @@ jobs:
 
             - run: pnpm build
             - run: pnpm pack
-            - uses: actions/upload-artifact@v4
+            - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
               with:
                   name: package
                   path: '*.tgz'
                   if-no-files-found: error
 
             - run: pnpm build:docs
-            - uses: actions/configure-pages@v5
+            - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
               if: github.event_name == 'release'
-            - uses: actions/upload-pages-artifact@v3
+            - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
               if: github.event_name == 'release'
               with:
                   path: './dist-docs'
