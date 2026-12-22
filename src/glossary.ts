@@ -148,25 +148,26 @@ const matchFrom = (text: string, tokens: RegExpExecArray[], i: number, start: nu
     return best
 }
 
+const matchToken = (text: string, tokens: RegExpExecArray[], i: number, dictionary: Dictionary, ocr: boolean) => {
+    const { 0: word, index: start } = tokens[i]
+    const literal = matchFrom(text, tokens, i, start, dictionary, ocr)
+    let offset = 0
+    while (offset < word.length && '"“«([{'.includes(word[offset])) {
+        offset++
+    }
+    if (!offset || offset === word.length) {
+        return literal
+    }
+    const unwrapped = matchFrom(text, tokens, i, start + offset, dictionary, ocr)
+    return unwrapped && (!literal || unwrapped.end > literal.end) ? unwrapped : literal
+}
+
 export function* glossaryWords(text: string, glossary: TranslationGlossary | undefined, ocr: boolean) {
     const dictionary = glossary && compiled.get(glossary)
     const tokens = Array.from(text.matchAll(/\S+/gu))
     for (let i = 0; i < tokens.length; i++) {
         const { index: start } = tokens[i]
-        let match: Match | undefined
-        if (dictionary) {
-            match = matchFrom(text, tokens, i, start, dictionary, ocr)
-            let inner = start
-            while (inner < text.length && '"“«([{'.includes(text[inner])) {
-                inner++
-            }
-            if (inner !== start && inner < start + tokens[i][0].length) {
-                const unwrapped = matchFrom(text, tokens, i, inner, dictionary, ocr)
-                if (unwrapped && (!match || unwrapped.end > match.end)) {
-                    match = unwrapped
-                }
-            }
-        }
+        const match = dictionary ? matchToken(text, tokens, i, dictionary, ocr) : undefined
         while (tokens[i + 1]?.index < (match?.end ?? 0)) {
             i++
         }
@@ -211,12 +212,10 @@ export const glossaryParts = (text: string, pair: TranslationPair, glossary: Tra
     let cursor = 0
     for (const { 0: line, index } of text.matchAll(/[^\r\n\p{Zl}\p{Zp}]+/gu)) {
         const matches = glossary ? customMatches(line, glossary) : []
-        if (!matches.length && useCalendar) {
-            const label = calendarLabel(line, pair)
-            if (label) {
-                usedCalendar = true
-                matches.push({ start: 0, end: line.length, value: label })
-            }
+        const label = useCalendar && !matches.length && calendarLabel(line, pair)
+        if (label) {
+            usedCalendar = true
+            matches.push({ start: 0, end: line.length, value: label })
         }
         for (const match of matches) {
             appendProse(parts, text.slice(cursor, index + match.start))

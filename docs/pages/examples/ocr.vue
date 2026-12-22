@@ -229,13 +229,13 @@ onScopeDispose(() => {
                 <template v-if="result">
                     <output v-if="result.rotation !== rotation">This draft is from the previous orientation. Read again to update it.</output>
                     <output v-else-if="!result.text">No text found. Try a closer crop or a different layout.</output>
-                    <p v-else class="text-14 text-word-2" role="status">
+                    <output v-else class="text-14 text-word-2">
                         {{ resultLanguage }} · {{ result.words.length }} {{ result.words.length === 1 ? 'word' : 'words' }} · OCR confidence {{ result.confidence }}/100
-                    </p>
+                    </output>
                 </template>
             </section>
-            <div v-if="translation.warm.value" class="ocr-demo__memory flex flex-wrap items-center justify-between gap-sm text-14 text-word-2" role="status">
-                <span>OPUS is ready for another document. It closes after 60 seconds of inactivity.</span>
+            <div v-if="translation.warm.value" class="ocr-demo__memory flex flex-wrap items-center justify-between gap-sm text-14 text-word-2">
+                <output>OPUS is ready for another document. It closes after 60 seconds of inactivity.</output>
                 <VvButton modifiers="action" label="Release OPUS" @click="translation.close" />
             </div>
             <template v-if="result && !preparing">

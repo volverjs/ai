@@ -13,7 +13,7 @@ export const decodeImage = async (input: Blob, signal: AbortSignal, options?: { 
         }
         const angle = options?.rotation ?? 0
         const swap = angle === 90 || angle === 270
-        canvas = swap ? new OffscreenCanvas(height, width) : new OffscreenCanvas(width, height)
+        canvas = new OffscreenCanvas(swap ? height : width, swap ? width : height)
         const context = canvas.getContext('2d', { willReadFrequently: true })
         if (!context) {
             throw new Error('Cannot create a 2D image context')

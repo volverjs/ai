@@ -31,9 +31,9 @@ const apply = (code: string) => {
                 approve-label="Approve translation" download="translation.txt" :export-url :clipboard :disabled="busy || reading"
                 @approve="approve" @copy="copy"
             />
-            <p v-if="engine" class="text-14 text-word-2" role="status">
+            <output v-if="engine" class="text-14 text-word-2">
                 Check the translation, including names, amounts and line breaks, before exporting.
-            </p>
+            </output>
             <VvSelect
                 v-model="from" name="ocr-direction" label="Translation direction" class="mb-0 min-w-0"
                 :options="directions" :disabled="busy || reading"

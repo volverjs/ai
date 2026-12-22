@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { prepareDocument, WorkerStatus } from '../src'
 import { fullPage, scanSize } from '../src/documentGeometry'
+import { decodeImage } from '../src/workers/image'
 import { rectifyDocument } from '../src/workers/rectifyDocument'
 import { captureWorkers } from './controlledWorker'
 
@@ -18,6 +19,21 @@ const grid = (width = 8, height = 6) => {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+it.each([0, 90, 180, 270] as const)('uses the oriented canvas dimensions for a %i degree scan', async (rotation) => {
+    const close = vi.fn()
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 800, height: 480, close }))
+    const context = { fillRect: vi.fn(), translate: vi.fn(), rotate: vi.fn(), drawImage: vi.fn() }
+    vi.stubGlobal('OffscreenCanvas', class {
+        constructor(public width: number, public height: number) {}
+        getContext = () => context
+    })
+    const { canvas } = await decodeImage(image, new AbortController().signal, { background: 'white', rotation })
+    const expected = rotation === 90 || rotation === 270 ? [480, 800] : [800, 480]
+    expect([canvas.width, canvas.height]).toEqual(expected)
+    expect(context.fillRect).toHaveBeenCalledWith(0, 0, ...expected)
+    expect(close).toHaveBeenCalledOnce()
+})
 
 it('preserves pixel centers, exact dimensions and RGB at the edges of an unmodified page', () => {
     const photo = grid()

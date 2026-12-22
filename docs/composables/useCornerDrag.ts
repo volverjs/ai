@@ -91,7 +91,7 @@ export const useCornerDrag = (stage: Ref<HTMLElement | undefined>, corners: Ref<
     }
     const drag = (event: PointerEvent) => {
         const current = active.value
-        if (!current || current.pointerId !== event.pointerId || !stage.value) {
+        if (current?.pointerId !== event.pointerId || !stage.value) {
             return
         }
         const bounds = stage.value.getBoundingClientRect()
