@@ -136,6 +136,24 @@ describe('worker requests', () => {
         expect(onUpdate).toHaveBeenCalledExactlyOnceWith({ status: 'update', output: 'u', key: first.key })
     })
 
+    it.each(['result', 'update'])('rejects a malformed %s without broadcasting its contents to concurrent callers', async (status) => {
+        const translator = createTranslator()
+        const worker = workerOf(translator)
+        const receive = vi.fn()
+        const jobs = ['one', 'two'].map(text => translator.translate(text, { ...languages, onUpdate: receive }))
+        worker.emit(ready)
+        await Promise.resolve()
+        translator.on(WorkerStatus.Result, { handler: receive, key: worker.messages[1].key })
+        worker.emit({ status, output: 'unattributed' })
+        worker.emit({ status: 'error', error: new Error('late error') })
+        const settled = await Promise.allSettled(jobs)
+        expect(receive).not.toHaveBeenCalled()
+        for (const result of settled) {
+            expect(result).toMatchObject({ status: 'rejected', reason: { name: 'DataError' } })
+        }
+        expect(worker.terminate).toHaveBeenCalledOnce()
+    })
+
     it('stops work when the update handler fails', async () => {
         const translator = createTranslator()
         const worker = workerOf(translator)

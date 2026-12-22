@@ -1,19 +1,22 @@
-import type { ProgressInfo } from '@huggingface/transformers'
+import type { PreTrainedModel, ProgressInfo } from '@huggingface/transformers'
 import type { RuntimeOptions } from '../models'
 import { env, LogLevel } from '@huggingface/transformers'
+import { assetRoot } from '../assetRoot'
 import { getInferenceCapabilities } from '../models'
 
-const assetRoot = (base: string) => {
-    const url = new URL(base, globalThis.location.origin)
-    if (!base.trim() || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || /[?#]/.test(url.href)) {
-        throw new TypeError('Asset roots must be HTTP(S) directories without credentials, queries or fragments')
+export { reportError } from './common'
+
+// Warm WASM can run every decoder step as a microtask. Only a task boundary lets cancel messages in.
+export const allowCancellation = (model: Pick<PreTrainedModel, 'forward'>) => {
+    const forward = model.forward.bind(model)
+    let lastYield = performance.now()
+    model.forward = async (inputs) => {
+        if (performance.now() - lastYield >= 50) {
+            await new Promise<void>(resolve => setTimeout(resolve, 0))
+            lastYield = performance.now()
+        }
+        return forward(inputs)
     }
-    const href = url.href
-    let end = href.length
-    while (href[end - 1] === '/') {
-        end--
-    }
-    return `${href.slice(0, end)}/`
 }
 
 export const configureModelSource = (revision?: string, base?: string) => {

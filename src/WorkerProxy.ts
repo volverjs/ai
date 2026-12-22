@@ -61,6 +61,11 @@ export class WorkerProxy<T = string> {
         if (this.terminated) {
             return
         }
+        // A missing job key must never turn a private payload into a broadcast.
+        if ((data.status === WorkerStatus.Result || data.status === WorkerStatus.Update) && (typeof data.key !== 'string' || !data.key)) {
+            this._close(new DOMException('Missing worker request key', 'DataError'))
+            return
+        }
         if (data.status === WorkerStatus.Ready) {
             this._state = 'ready'
         }

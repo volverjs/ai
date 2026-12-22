@@ -76,6 +76,14 @@ describe('translation preflight', () => {
         await expect(getTranslationCapabilities(fallback)).resolves.toMatchObject({ provider: 'transformers', from: 'twi_Latn' })
     })
 
+    it('maps general Norwegian and Pashto tags only for compatible NLLB scripts', () => {
+        expect(modelPair({ from: 'no-NO', to: 'ps-AF' })).toEqual({ from: 'nob_Latn', to: 'pbt_Arab' })
+        expect(modelPair({ from: 'ps', to: 'nn-NO' })).toEqual({ from: 'pbt_Arab', to: 'nno_Latn' })
+        expect(() => modelPair({ from: 'no', to: 'nb' })).toThrow('same language')
+        expect(() => modelPair({ from: 'ps-Latn', to: 'no' })).toThrow('Unsupported')
+        expect(nativePair({ from: 'no', to: 'ps' })).toEqual({ from: 'no', to: 'ps' })
+    })
+
     it('normalizes scripts and regions without conflating Chinese writing systems', () => {
         expect(modelPair({ from: 'en-US', to: 'it-IT' })).toEqual({ from: 'eng_Latn', to: 'ita_Latn' })
         expect(modelPair({ from: 'zh-CN', to: 'zh-TW' })).toEqual({ from: 'zho_Hans', to: 'zho_Hant' })
@@ -142,6 +150,22 @@ describe('native translation', () => {
         complete('late')
         await expect(translator.translate('two')).resolves.toMatchObject({ output: 'ciao' })
         translator.terminate()
+    })
+
+    it('destroys a native session and rejects pending plain translation on termination', async () => {
+        const api = install()
+        const translator = new Translator(native)
+        await translator.init()
+        const delayed = Promise.withResolvers<string>()
+        api.session.translate.mockReturnValueOnce(delayed.promise)
+        const job = translator.translate('one')
+        await Promise.resolve()
+        expect(api.session.translate).toHaveBeenCalledOnce()
+        translator.terminate()
+        expect(api.session.destroy).toHaveBeenCalledOnce()
+        delayed.resolve('late')
+        await expect(job).rejects.toMatchObject({ name: 'InvalidStateError' })
+        expect(translator.ready).toBe(false)
     })
 
     it('disposes a session created after termination', async () => {

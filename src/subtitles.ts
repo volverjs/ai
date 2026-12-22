@@ -23,7 +23,11 @@ export const formatTranscript = (transcript: Transcript, format: TranscriptForma
             throw new RangeError('Subtitle cues must have increasing, non-overlapping timestamps')
         }
         previous = end
-        const text = segment.text.trim().replace(/\s+/gu, ' ').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+        const plain = segment.text.trim().replace(/\s+/gu, ' ')
+        // SubRip readers can display HTML entities literally. Break tags and timing arrows with a zero-width space.
+        const text = format === 'srt'
+            ? plain.replaceAll('<', '<\u200B').replaceAll('-->', '--\u200B>')
+            : plain.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
         const timing = `${timestamp(start, format)} --> ${timestamp(end, format)}`
         const number = format === 'srt' ? `${index + 1}\n` : ''
         return `${number}${timing}\n${text}\n`

@@ -3,29 +3,13 @@ import type { Transcript, TranscriptionInputEvent, TranscriptSegment } from '../
 import { pipeline, TextStreamer } from '@huggingface/transformers'
 import { modelInfo } from '../models'
 import { TRANSCRIPTION_SAMPLE_RATE, WorkerStatus } from '../types'
-import { loadOptions, reportProgress } from './runtime'
+import { allowCancellation, loadOptions, reportError, reportProgress } from './runtime'
 
 type Job = Extract<TranscriptionInputEvent, { action: 'transcribe' }>
 type Chunk = { timestamp: [number | null, number | null], text: string }
 let recognize: AutomaticSpeechRecognitionPipeline
 const active = new Map<string, Job>()
 let queue = Promise.resolve()
-
-const reportError = (cause: unknown, key?: string) => {
-    // Runtime exceptions may carry a non-cloneable cause. A failed postMessage would strand the queue.
-    let error: Error
-    if (cause instanceof DOMException) {
-        error = new DOMException(cause.message, cause.name)
-    }
-    else if (cause instanceof Error) {
-        error = new Error(cause.message)
-        error.name = cause.name
-    }
-    else {
-        error = new Error('Transcription failed')
-    }
-    postMessage({ status: WorkerStatus.Error, key, error })
-}
 
 const segmentsFor = (chunks: Chunk[], duration: number) => {
     const segments: TranscriptSegment[] = []
@@ -40,19 +24,6 @@ const segmentsFor = (chunks: Chunk[], duration: number) => {
         }
     }
     return segments
-}
-
-// Warm WASM can run every decoder step as a microtask. Only a task boundary lets cancel messages in.
-const allowCancellation = (model: AutomaticSpeechRecognitionPipeline['model']) => {
-    const forward = model.forward.bind(model)
-    let lastYield = performance.now()
-    model.forward = async (inputs) => {
-        if (performance.now() - lastYield >= 50) {
-            await new Promise<void>(resolve => setTimeout(resolve, 0))
-            lastYield = performance.now()
-        }
-        return forward(inputs)
-    }
 }
 
 const run = async (key: string) => {
@@ -85,7 +56,7 @@ const run = async (key: string) => {
     }
     catch (error) {
         if (active.has(key)) {
-            reportError(error, key)
+            reportError(error, 'Transcription failed', key)
         }
     }
     finally {
@@ -118,6 +89,6 @@ addEventListener('message', async ({ data }: MessageEvent<TranscriptionInputEven
         postMessage({ status: WorkerStatus.Ready })
     }
     catch (error) {
-        reportError(error)
+        reportError(error, 'Transcription failed')
     }
 })

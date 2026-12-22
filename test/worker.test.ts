@@ -10,7 +10,11 @@ const runtime = vi.hoisted(() => ({
 vi.mock('@huggingface/transformers', () => ({
     env: {},
     LogLevel: { NONE: 50 },
-    pipeline: runtime.pipeline,
+    pipeline: async (...args: unknown[]) => {
+        const translate = await runtime.pipeline(...args)
+        translate.model ??= { forward: async () => ({}) }
+        return translate
+    },
     TextStreamer: class {
         constructor(_tokenizer: unknown, readonly options: { callback_function: (chunk: string) => void }) {}
     },
@@ -42,6 +46,73 @@ it.each([
     }
     finally {
         worker.terminate()
+    }
+})
+
+it.each(['Xenova/opus-mt-it-en', 'Xenova/opus-mt-en-it', 'test/custom'])('limits sampling only on the pinned OPUS models: %s', async (model) => {
+    const run = vi.fn().mockResolvedValue([{ translation_text: 'text' }])
+    runtime.pipeline.mockResolvedValueOnce(run)
+    const from = model.endsWith('it-en') ? 'it' : 'en'
+    const translator = new Translator({ model, from, to: from === 'it' ? 'en' : 'it' })
+    try {
+        await translator.translate('input')
+        expect(run.mock.calls[0][1].num_beams).toBe(model === 'test/custom' ? undefined : 1)
+    }
+    finally {
+        translator.terminate()
+    }
+})
+
+it('processes cancellation before a warm translation finishes its microtask loop', async () => {
+    const controller = new AbortController()
+    const step = { forward: async (_input: unknown) => ({}) }
+    const finished = Promise.withResolvers<void>()
+    let completed = 0
+    const run = vi.fn().mockImplementationOnce(async (_text, { stopping_criteria }) => {
+        let elapsed = performance.now()
+        const clock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed)
+        try {
+            setTimeout(() => controller.abort(), 0)
+            for (let i = 0; i < 10; i++) {
+                elapsed += 100
+                await step.forward({})
+                if (stopping_criteria[0].interrupted) {
+                    break
+                }
+                completed++
+            }
+            return [{ translation_text: 'old' }]
+        }
+        finally {
+            clock.mockRestore()
+            finished.resolve()
+        }
+    }).mockResolvedValue([{ translation_text: 'Nuovo' }])
+    runtime.pipeline.mockResolvedValueOnce(Object.assign(run, { model: step }))
+    const translator = new Translator({ model: 'Xenova/opus-mt-en-it', from: 'en', to: 'it' })
+    try {
+        await expect(translator.translate('Old', { signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
+        await expect(translator.translate('New')).resolves.toMatchObject({ output: 'Nuovo' })
+        await finished.promise
+        expect(completed).toBeLessThan(10)
+    }
+    finally {
+        runtime.interrupt.mockClear()
+        translator.terminate()
+    }
+})
+
+it('recovers after a translation error with a non-cloneable cause', async () => {
+    const failure = new RangeError('Translation failed', { cause: { retry: () => true } })
+    const run = vi.fn().mockRejectedValueOnce(failure).mockResolvedValue([{ translation_text: 'Testo' }])
+    runtime.pipeline.mockResolvedValueOnce(run)
+    const translator = new Translator({ model: 'Xenova/opus-mt-en-it', from: 'en', to: 'it' })
+    try {
+        await expect(translator.translate('Text')).rejects.toMatchObject({ name: 'RangeError', message: 'Translation failed' })
+        await expect(translator.translate('Text')).resolves.toMatchObject({ output: 'Testo' })
+    }
+    finally {
+        translator.terminate()
     }
 })
 

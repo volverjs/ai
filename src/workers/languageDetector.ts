@@ -1,5 +1,6 @@
 import { detectLocally } from '../providers/localDetection'
 import { WorkerStatus } from '../types'
+import { reportError } from './common'
 
 type Input = { action: 'detect', key: string, text: string } | { action: 'cancel', key: string }
 
@@ -13,7 +14,7 @@ addEventListener('message', ({ data }: MessageEvent<Input>) => {
         postMessage({ status: WorkerStatus.Result, key, output: detectLocally(text) })
     }
     catch (error) {
-        postMessage({ status: WorkerStatus.Error, key, error })
+        reportError(error, 'Language detection failed', key)
     }
 })
 

@@ -6,14 +6,14 @@ import PjFooter from '@/components/PjFooter.vue'
 import PjHeader from '@/components/PjHeader.vue'
 import PjProgress from '@/components/PjProgress.vue'
 import { formatTranscript, MAX_AUDIO_BYTES, transcriptionLanguages } from '~/index'
+import { transcriptionLanguage } from '~/Transcription'
 import { useMicrophone, useTranscription } from '~/vue'
 
 const display = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' })
 const names = new Map([['ba', 'Bashkir'], ['bo', 'Tibetan']])
 const languages = transcriptionLanguages.map(value => ({ value, label: display.of(value) ?? names.get(value) ?? value }))
 languages.sort((a, b) => a.label.localeCompare(b.label, 'en'))
-const preferred = navigator.language.split('-')[0]
-const language = ref(transcriptionLanguages.includes(preferred) ? preferred : 'en')
+const language = ref(transcriptionLanguage(navigator.language) ?? 'en')
 const fileInput = ref<HTMLInputElement>()
 const audio = shallowRef<Blob>()
 const audioName = computed(() => audio.value instanceof File ? audio.value.name : 'Microphone recording')

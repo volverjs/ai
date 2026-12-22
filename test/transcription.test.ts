@@ -23,6 +23,23 @@ describe('speech recognition', () => {
         expect(new Set(transcriptionLanguages).size).toBe(99)
     })
 
+    it.each([['nb-NO', 'no'], ['nn-NO', 'nn'], ['jv-ID', 'jw'], ['fil-PH', 'tl']])('normalizes %s to the Whisper token %s', async (language, expected) => {
+        const speech = new Transcription(options)
+        try {
+            const ready = speech.init()
+            const worker = workerOf(speech)
+            worker.emit({ status: 'ready' })
+            await ready
+            const result = speech.transcribe(samples, { language })
+            await vi.waitFor(() => expect(worker.messages[1]?.language).toBe(expected))
+            worker.emit({ status: 'result', key: worker.messages[1].key, output: transcript })
+            await result
+        }
+        finally {
+            speech.terminate()
+        }
+    })
+
     it('does not start a worker for invalid or cancelled input', async () => {
         const speech = new Transcription(options)
         expect(() => speech.worker).toThrow()
@@ -138,8 +155,16 @@ describe('subtitle export', () => {
     it('formats milliseconds and hours without wrapping, escaping cue markup but not plain text', () => {
         const data = { ...transcript, duration: 3602, segments: [{ start: 59.9998, end: 3601.123, text: 'A < B & C\n\n --> D' }] }
         expect(formatTranscript(data, 'txt')).toBe(transcript.text)
-        expect(formatTranscript(data, 'srt')).toBe('1\n00:01:00,000 --> 01:00:01,123\nA &lt; B &amp; C --&gt; D\n')
+        expect(formatTranscript(data, 'srt')).toBe('1\n00:01:00,000 --> 01:00:01,123\nA <\u200B B & C --\u200B> D\n')
         expect(formatTranscript(data, 'vtt')).toBe('WEBVTT\n\n00:01:00.000 --> 01:00:01.123\nA &lt; B &amp; C --&gt; D\n')
+    })
+
+    it('keeps literal SRT ampersands and prevents tag interpretation without changing WebVTT escaping', () => {
+        const text = 'R&D <b>AT&T</b> e tè'
+        const data = { ...transcript, text, segments: [{ start: 0, end: 1, text }] }
+        expect(formatTranscript(data, 'srt')).toContain('R&D <\u200Bb>AT&T<\u200B/b> e tè')
+        expect(formatTranscript(data, 'vtt')).toContain('R&amp;D &lt;b&gt;AT&amp;T&lt;/b&gt; e tè')
+        expect(formatTranscript(data, 'txt')).toBe(text)
     })
 
     it('rejects invalid intervals and emits separate numbered cues', () => {
