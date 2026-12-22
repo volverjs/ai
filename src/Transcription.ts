@@ -8,18 +8,15 @@ import TranscriptionWorker from './workers/transcription?worker'
 // The pinned multilingual Whisper generation config uses historical jw and tl tokens.
 export const transcriptionLanguages: readonly string[] = Object.freeze(`af am ar as az ba be bg bn bo br bs ca cs cy da de el en es et eu fa fi fo fr gl gu haw ha he hi hr ht hu hy id is it ja jw ka kk km kn ko la lb ln lo lt lv mg mi mk ml mn mr ms mt my ne nl nn no oc pa pl ps pt ro ru sa sd si sk sl sn so sq sr su sv sw ta te tg th tk tl tr tt uk ur uz vi yi yo zh`.split(' '))
 
-const whisperAliases = new Map([['jv', 'jw'], ['fil', 'tl']])
+const whisperAliases = new Map([['jv', 'jw'], ['fil', 'tl'], ['nb', 'no']])
 
-const languageCode = (tag: string) => {
+export const transcriptionLanguage = (tag: string) => {
     if (!tag) {
-        throw new RangeError('Choose the spoken language')
+        return undefined
     }
     const { language } = new Intl.Locale(tag)
     const code = whisperAliases.get(language) ?? language
-    if (!transcriptionLanguages.includes(code)) {
-        throw new RangeError('Unsupported Whisper language')
-    }
-    return code
+    return transcriptionLanguages.includes(code) ? code : undefined
 }
 
 export class Transcription extends WorkerProxy<Transcript> {
@@ -48,7 +45,10 @@ export class Transcription extends WorkerProxy<Transcript> {
         const { signal: caller, onProgress } = config
         const signal = this.lifetimeSignal(caller)
         signal.throwIfAborted()
-        const language = languageCode(config.language)
+        const language = transcriptionLanguage(config.language)
+        if (!language) {
+            throw new RangeError('Unsupported Whisper language')
+        }
         const samples = await audioSamples(input, signal)
         await this.init({ signal, onProgress })
         return this.request((key) => {

@@ -2,9 +2,10 @@ import type { TranslationPipeline } from '@huggingface/transformers'
 import type { TranslatorInputEvent, TranslatorTranslateEvent } from '../types'
 import { InterruptableStoppingCriteria, pipeline, StoppingCriteriaList, TextStreamer } from '@huggingface/transformers'
 import { TranslatorAction, WorkerStatus } from '../types'
-import { loadOptions, reportProgress } from './runtime'
+import { allowCancellation, loadOptions, reportError, reportProgress } from './runtime'
 
 let translator: TranslationPipeline
+let opus = false
 const active = new Map<string, InterruptableStoppingCriteria>()
 
 const translate = async ({ key, text, config }: TranslatorTranslateEvent) => {
@@ -23,7 +24,8 @@ const translate = async ({ key, text, config }: TranslatorTranslateEvent) => {
             postMessage({ status: WorkerStatus.Update, output: partial, key })
         },
     })
-    const options = { ...config, streamer, stopping_criteria: criteria }
+    // Transformers.js 4.3.2 keeps only the first sampled token, even with OPUS's multi-beam defaults.
+    const options = { ...(opus && { num_beams: 1 }), ...config, streamer, stopping_criteria: criteria }
     const result = await translator(text, options)
     if (!interrupt.interrupted) {
         const output = Array.isArray(result[0])
@@ -45,6 +47,8 @@ addEventListener('message', async ({ data }: MessageEvent<TranslatorInputEvent>)
                 ...await loadOptions(data.model, data.runtime, data.options?.revision),
                 progress_callback: reportProgress,
             })
+            allowCancellation(translator.model)
+            opus = data.model === 'Xenova/opus-mt-it-en' || data.model === 'Xenova/opus-mt-en-it'
             postMessage({ status: WorkerStatus.Ready })
         }
         else {
@@ -52,11 +56,8 @@ addEventListener('message', async ({ data }: MessageEvent<TranslatorInputEvent>)
         }
     }
     catch (error) {
-        postMessage({
-            status: WorkerStatus.Error,
-            error,
-            key: data.action === TranslatorAction.Translate ? data.key : undefined,
-        })
+        const key = data.action === TranslatorAction.Translate ? data.key : undefined
+        reportError(error, 'Translation failed', key)
     }
     finally {
         if (data.action === TranslatorAction.Translate) {

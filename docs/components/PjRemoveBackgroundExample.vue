@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { VvButton, VvIcon, VvProgress } from '@volverjs/ui-vue/components'
 import { computed, onScopeDispose, ref, watch } from 'vue'
-import { models } from '~/models'
-import { useRemoveBackground } from '~/vue'
+import { useCutoutComparison } from '@/composables/useCutoutComparison'
+import { MAX_IMAGE_BYTES } from '~/types'
 import PjImageCaption from './PjImageCaption.vue'
 
 const samples = [
@@ -12,24 +12,16 @@ const samples = [
     { id: '1558981001-792f6c0d5068', name: 'Motorcycle', alt: 'A motorcycle on a wooden pier' },
 ].map(sample => ({ ...sample, url: `https://images.unsplash.com/photo-${sample.id}?q=80&w=1024` }))
 
-const model = 'BritishWerewolf/U-2-Netp'
-const modelSize = (models[model].weightsBytes / 1e6).toFixed(1)
-const { predict, isReady, progress } = useRemoveBackground({ model })
 const input = ref<HTMLInputElement>()
+const caption = ref<InstanceType<typeof PjImageCaption>>()
 const photo = ref<{ name: string, url: string, alt: string }>()
 const source = computed(() => photo.value?.url)
-const { resultUrl, isLoading, error, execute } = predict(source, { type: 'image/png' })
-const showOriginal = ref(false)
+const { choices, choose, stop, loading, percent, error, preview, resultUrl, results, selected, showOriginal } = useCutoutComparison(source)
 const background = ref('transparent')
 const dimensions = ref('')
 const fileError = ref('')
 const dragging = ref(false)
-const preview = computed(() => showOriginal.value || !resultUrl.value ? source.value : resultUrl.value)
-const downloadName = computed(() => `${photo.value?.name.replace(/\.[^.]+$/, '') || 'image'}-cutout.png`)
-const percent = computed(() => {
-    const value = progress.value['onnx/model.onnx']
-    return Number.isFinite(value) ? Math.round(value) : undefined
-})
+const downloadName = computed(() => `${photo.value?.name.replace(/\.[^.]+$/, '') || 'image'}-${selected.value?.name}.png`)
 
 const releaseFile = (url?: string) => {
     if (url?.startsWith('blob:')) {
@@ -38,7 +30,6 @@ const releaseFile = (url?: string) => {
 }
 watch(source, (_, previous) => {
     releaseFile(previous)
-    showOriginal.value = false
     dimensions.value = ''
     fileError.value = ''
 }, { flush: 'sync' })
@@ -51,6 +42,10 @@ const selectFile = (file?: File) => {
     }
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
         fileError.value = 'Choose a JPEG, PNG or WebP image.'
+        return
+    }
+    if (!file.size || file.size > MAX_IMAGE_BYTES) {
+        fileError.value = 'Choose a non-empty image of at most 25 MiB.'
         return
     }
     photo.value = { name: file.name, alt: file.name, url: URL.createObjectURL(file) }
@@ -66,10 +61,6 @@ const onLoad = (event: Event) => {
 }
 const selectSample = (sample: typeof samples[number]) => {
     fileError.value = ''
-    showOriginal.value = false
-    if (sample.url === source.value && error.value) {
-        void execute()
-    }
     photo.value = sample
 }
 </script>
@@ -83,7 +74,7 @@ const selectSample = (sample: typeof samples[number]) => {
                 <div
                     class="cutout__stage"
                     :class="{ 'cutout__stage--empty': !photo, 'cutout__stage--dragging': dragging }"
-                    :aria-busy="isLoading"
+                    :aria-busy="!!loading"
                     @dragover.prevent="dragging = true"
                     @dragleave.self="dragging = false"
                     @drop.prevent="selectFile($event.dataTransfer?.files[0])"
@@ -95,7 +86,7 @@ const selectSample = (sample: typeof samples[number]) => {
                                 Drop a photo here
                             </h2>
                             <p class="text-14 text-word-2 mt-xs">
-                                JPEG, PNG or WebP
+                                JPEG, PNG or WebP up to 25 MiB
                             </p>
                         </div>
                         <VvButton label="Choose image" icon="upload" @click="input?.click()" />
@@ -110,7 +101,7 @@ const selectSample = (sample: typeof samples[number]) => {
                                     Original
                                 </button>
                                 <button type="button" :aria-pressed="!showOriginal" @click="showOriginal = false">
-                                    Cutout
+                                    {{ selected?.name }}
                                 </button>
                             </fieldset>
                             <span v-else class="truncate text-14 font-semibold">{{ photo.name }}</span>
@@ -119,18 +110,13 @@ const selectSample = (sample: typeof samples[number]) => {
                         <div class="cutout__image" :data-bg="resultUrl && !showOriginal ? background : undefined">
                             <img :src="preview" :alt="photo.alt" @load="onLoad">
                         </div>
-                        <div v-if="isLoading" class="cutout__loading flex flex-col gap-xs" aria-live="polite">
-                            <div class="flex justify-between gap-sm text-14">
-                                <span>{{ isReady ? 'Removing background…' : 'Loading the model…' }}</span>
-                                <span v-if="percent !== undefined">{{ percent }}%</span>
+                        <div v-if="loading" class="cutout__loading flex flex-col gap-xs" aria-live="polite">
+                            <div class="flex flex-wrap items-center justify-between gap-sm text-14">
+                                <span v-if="percent !== undefined && percent < 100">Loading {{ loading.name }}: {{ percent }}%</span>
+                                <span v-else>Processing with {{ loading.name }}…</span>
+                                <VvButton modifiers="action-quiet" label="Cancel" @click="stop" />
                             </div>
-                            <VvProgress :value="percent" :max="100" label="Background removal" />
-                        </div>
-                        <div v-else-if="error" class="cutout__toolbar flex flex-wrap items-center justify-between gap-sm">
-                            <p role="alert" class="text-14 text-danger-readable">
-                                Could not process this image. {{ error.message }}
-                            </p>
-                            <VvButton icon="reload" modifiers="secondary" label="Retry" @click="execute()" />
+                            <VvProgress :value="percent === 100 ? undefined : percent" :max="100" label="Background removal" />
                         </div>
                         <div v-else-if="resultUrl" class="cutout__toolbar flex flex-wrap items-center justify-between gap-sm">
                             <fieldset class="flex items-center gap-sm">
@@ -150,15 +136,35 @@ const selectSample = (sample: typeof samples[number]) => {
                         </div>
                     </template>
                 </div>
-                <p v-if="fileError" role="alert" class="mt-sm text-danger-readable">
-                    {{ fileError }}
+                <p v-if="fileError || error" role="alert" class="mt-sm text-danger-readable">
+                    {{ fileError || error }}
                 </p>
                 <div v-if="photo" class="cutout__actions flex items-center justify-between flex-wrap gap-sm mt-md">
                     <VvButton label="Replace" modifiers="secondary" icon="upload" @click="input?.click()" />
-                    <VvButton v-if="resultUrl" :href="resultUrl" :download="downloadName" label="Download PNG" icon="download" />
+                    <VvButton v-if="resultUrl && !showOriginal" :href="resultUrl" :download="downloadName" label="Download PNG" icon="download" />
                 </div>
             </div>
-            <div class="cutout__samples">
+            <div class="cutout__samples min-w-0">
+                <section v-if="photo" class="flex flex-col gap-md mb-lg" aria-labelledby="cutout-models">
+                    <div>
+                        <h2 id="cutout-models" class="font-semibold">
+                            {{ resultUrl ? 'Compare cutouts' : 'Choose a model' }}
+                        </h2>
+                        <p class="text-14 text-word-2 mt-xs">
+                            Each model downloads only when you run it. Your photo stays on this device.
+                        </p>
+                    </div>
+                    <div v-for="choice in choices" :key="choice.id" class="flex flex-col gap-xs">
+                        <p class="text-14">
+                            {{ choice.subject }} · <a class="text-brand-readable underline" :href="`https://huggingface.co/${choice.id}`" :aria-label="`${choice.name} model details, ${choice.size} MB`" target="_blank" rel="noopener noreferrer">{{ choice.size }} MB</a>
+                        </p>
+                        <VvButton
+                            :label="`${results[choice.id] ? 'Show' : 'Run'} ${choice.name}`"
+                            :modifiers="selected?.id === choice.id && !showOriginal ? 'primary' : 'secondary'"
+                            :disabled="!!loading || !!caption?.loading" @click="fileError = ''; choose(choice)"
+                        />
+                    </div>
+                </section>
                 <div class="flex items-center justify-between gap-sm mb-sm">
                     <h2 class="font-semibold">
                         Try a sample
@@ -174,12 +180,12 @@ const selectSample = (sample: typeof samples[number]) => {
                         <span>{{ sample.name }}</span>
                     </button>
                 </div>
-                <p class="text-14 text-word-2 leading-relaxed mt-md">
-                    Choosing an image loads <a class="text-brand-readable underline" :href="`https://huggingface.co/${model}`" target="_blank" rel="noopener noreferrer">U²-Netp</a> ({{ modelSize }} MB) on first use. For best results, pick one distinct subject.
+                <p v-if="!photo" class="text-14 text-word-2 leading-relaxed mt-md">
+                    Pick a photo, then run U²-Netp for objects or MODNet for portraits. You can compare both cutouts on light and dark backgrounds.
                 </p>
             </div>
         </div>
-        <PjImageCaption v-if="photo" :key="photo.url" :url="photo.url" :disabled="isLoading" />
+        <PjImageCaption v-if="photo" :key="photo.url" ref="caption" :url="photo.url" :disabled="!!loading" />
     </div>
 </template>
 
@@ -236,6 +242,8 @@ const selectSample = (sample: typeof samples[number]) => {
 
     &__switch {
         display: flex;
+        flex-wrap: wrap;
+        min-width: 0;
         gap: var(--spacing-2);
         padding: var(--spacing-4);
         background: var(--color-surface-2);

@@ -5,6 +5,7 @@ import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import exampleTarget from '@/assets/i18n/it.json?raw'
 import exampleSource from '@/assets/yaml/example.yaml?raw'
 import PjFooter from '@/components/PjFooter.vue'
+import PjGlossary from '@/components/PjGlossary.vue'
 import PjHeader from '@/components/PjHeader.vue'
 import PjProgress from '@/components/PjProgress.vue'
 import LocaleEditor from '@/components/PjTranslatorYamlExample.vue'
@@ -26,7 +27,7 @@ const format = ref<LocaleFormat>('json')
 const scope = ref<'changes' | 'merged'>('changes')
 const preview = ref('')
 const copied = ref(false)
-const { prepare, reset, suggest, cancel, eligible, busy, canTranslate, engine, native, model, message, progress } = useI18nSuggestions()
+const { prepare, reset, suggest, cancel, eligible, busy, canTranslate, engine, native, model, message, progress, glossary } = useI18nSuggestions()
 let readId = 0
 const exportHeading = ref<HTMLElement>()
 const rows = computed(() => review.value?.rows ?? [])
@@ -240,6 +241,7 @@ const copy = async () => {
                         <VvSelect v-model="filter" name="status" label="Compare status" :options="filters" class="mb-0 min-w-0" />
                         <VvSelect v-if="engines.length" v-model="engine" name="engine" label="Suggestion engine" :options="engines" class="mb-0 min-w-0" :disabled="busy" />
                     </div>
+                    <PjGlossary v-if="engines.length" :settings="glossary" :from="source.code.trim()" :to="target.code.trim()" :disabled="busy" />
                     <div v-if="canTranslate" class="flex flex-wrap items-center gap-md">
                         <p class="locale-playground__notice text-14 text-word-2">
                             <template v-if="engine === 'opus'">
@@ -251,7 +253,7 @@ const copy = async () => {
                             Suggestions never approve changes.
                         </p>
                         <VvButton v-if="busy" label="Stop suggestions" modifiers="secondary" @click="cancel" />
-                        <VvButton v-else :label="`Suggest all missing (${missing.length})`" :disabled="!missing.length" @click="suggest(missing)" />
+                        <VvButton v-else :label="`Suggest all missing (${missing.length})`" :disabled="!missing.length || !!glossary.error.value" @click="suggest(missing)" />
                     </div>
                     <output v-else>{{ native === 'checking' ? 'Checking browser support…' : 'No local translation engine for this pair. You can still edit and export manually.' }}</output>
                     <PjProgress v-if="busy" :progress />
@@ -292,7 +294,7 @@ const copy = async () => {
                                     Suggestion skipped: {{ row.suggestionError }}
                                 </p>
                                 <div class="flex flex-wrap items-center gap-sm">
-                                    <VvButton v-if="canTranslate && eligible(row)" label="Suggest" modifiers="action" :disabled="busy" @click="suggest([row])" />
+                                    <VvButton v-if="canTranslate && eligible(row)" label="Suggest" modifiers="action" :disabled="busy || !!glossary.error.value" @click="suggest([row])" />
                                     <VvButton v-if="changed(row)" label="Revert" modifiers="action-quiet" :disabled="busy" @click="editMessage(row, row.original ?? '')" />
                                     <VvButton v-if="changed(row)" :label="reviewed(row) ? 'Undo approval' : 'Approve'" :modifiers="reviewed(row) ? 'secondary' : 'primary'" :disabled="busy || !!row.issue" @click="approve(row)" />
                                     <span v-if="!canSuggest(row.source)" class="text-14 text-word-2">Manual review only</span>

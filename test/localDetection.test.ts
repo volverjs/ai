@@ -1,4 +1,5 @@
 import type { LanguagePrediction } from '../src'
+import { eld } from 'eld/extrasmall'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope } from 'vue'
 import { getLanguageDetectionCapabilities, LanguageDetector, resolveTranslationPair, Translator } from '../src'
@@ -34,6 +35,31 @@ describe('bundled language detection', () => {
 
     it.each(['123', 'OK', 'Ciao', 'Como estás?'])('abstains for %s', (text) => {
         expect(detectLocally(text)).toEqual([])
+    })
+
+    it('resolves all 60 bundled language tags to supported NLLB pairs', () => {
+        const tags = Object.values(eld.info().Languages)
+        expect(tags).toHaveLength(60)
+        for (const tag of tags) {
+            const pair = resolveTranslationPair(predictions(tag), { to: tag === 'en' ? 'it' : 'en', model: 'Xenova/nllb-200-distilled-600M' })
+            expect(pair.from).toMatch(/^[a-z]{3}_[A-Z][a-z]{3}$/)
+        }
+    })
+
+    it('recovers after a detector error with a non-cloneable cause', async () => {
+        const detector = new LanguageDetector({ provider: 'local' })
+        const detect = vi.spyOn(eld, 'detect').mockImplementationOnce(() => {
+            throw new RangeError('detection failed', { cause: () => {} })
+        })
+        try {
+            await detector.init()
+            await expect(detector.detect(english)).rejects.toMatchObject({ name: 'RangeError', message: 'detection failed' })
+            expect((await detector.detect(italian)).output[0].detectedLanguage).toBe('it')
+        }
+        finally {
+            detect.mockRestore()
+            detector.terminate()
+        }
     })
 
     it('can use an actual local worker with no browser API, fetch or translation model', async () => {

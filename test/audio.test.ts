@@ -136,6 +136,25 @@ describe('microphone ownership', () => {
         expect((await session.result).size).toBe(audio.size)
     })
 
+    it('bounds a late recorder stop without relaxing the limit on imported files', async () => {
+        vi.useFakeTimers()
+        const { released } = media()
+        const session = await startMicrophone({ maxSeconds: 300 })
+        await vi.advanceTimersByTimeAsync(300000)
+        const clip = await session.result
+        released()
+        const samples = new Float32Array(4806720)
+        samples[0] = 0.5
+        samples[4800000] = 1
+        vi.stubGlobal('OfflineAudioContext', class {
+            decodeAudioData = async () => ({ numberOfChannels: 1, length: samples.length, getChannelData: () => samples })
+        })
+        const pcm = await audioSamples(clip, controller().signal)
+        expect(pcm.length).toBe(4800000)
+        expect(pcm[0]).toBe(0.5)
+        await expect(audioSamples(clip.slice(), controller().signal)).rejects.toThrow('300 seconds')
+    })
+
     it('releases the stream if the codec cannot start', async () => {
         const { recorder, released } = media()
         recorder.start.mockImplementationOnce(() => {

@@ -4,17 +4,21 @@ import { TranslatorAction } from '../types'
 import TranslatorWorker from '../workers/translator?worker'
 import { modelPair } from './languages'
 
+export const requireTranslationModel = (model: string | undefined) => {
+    const info = model && modelInfo(model)
+    if (!model || (info && info.task !== 'translation')) {
+        throw new TypeError('Select a translation model explicitly before loading Transformers.js')
+    }
+    return model
+}
+
 export class TransformersTranslationProvider {
     readonly worker = new TranslatorWorker()
 
     constructor(private readonly options: TranslationOptions) {}
 
     init() {
-        const { model } = this.options
-        const info = model && modelInfo(model)
-        if (!model || (info && info.task !== 'translation')) {
-            throw new TypeError('Select a translation model explicitly before loading Transformers.js')
-        }
+        const model = requireTranslationModel(this.options.model)
         // Explicit model sessions validate the effective pair per translation.
         if (this.options.provider === 'auto') {
             modelPair(this.options, model)

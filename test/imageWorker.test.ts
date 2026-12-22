@@ -1,190 +1,272 @@
-import { expect, it, vi } from 'vitest'
-import { RemoveBackground } from '../src'
-
-const imageFixture = (alpha = 255) => ({
-    width: 1,
-    height: 1,
-    alpha,
-    clone() {
-        return { ...this }
-    },
-    toCanvas() {
-        return this.alpha
-    },
-})
+import type { ImageModel } from '../src'
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
+import { MAX_IMAGE_BYTES, RemoveBackground } from '../src'
+import { applyMatte } from '../src/workers/imageMatte'
 
 const runtime = vi.hoisted(() => ({
     loadModel: vi.fn(),
     loadProcessor: vi.fn(),
-    crop: vi.fn(),
-    loadImage: vi.fn(async () => imageFixture()),
-    process: vi.fn(async () => ({ pixel_values: [1] })),
-    resize: vi.fn(async () => ({ data: [125] })),
+    model: vi.fn(),
+    process: vi.fn(),
+    resize: vi.fn(),
 }))
 
 vi.mock('@huggingface/transformers', () => ({
     env: {},
     LogLevel: { NONE: 50 },
     AutoModel: { from_pretrained: runtime.loadModel },
-    AutoImageProcessor: { from_pretrained: runtime.loadProcessor.mockResolvedValue(runtime.process) },
-    RawImage: {
-        fromURL: runtime.loadImage,
-        fromTensor: () => ({ crop: runtime.crop, resize: runtime.resize }),
+    AutoImageProcessor: { from_pretrained: runtime.loadProcessor },
+    RawImage: class {
+        constructor(public data: Uint8ClampedArray) {}
     },
 }))
 
-it.each(['cancelled', 'superseded'])('prevents a %s image from overwriting the canvas after GPU work completes', async (scenario) => {
-    vi.clearAllMocks()
+const matte = (values = [125 / 255], width = 1) => ({
+    dims: [1, 1, values.length / width, width],
+    data: new Float32Array(values),
+    dispose: vi.fn(),
+})
+const fetchImage = vi.fn()
+const decode = vi.fn()
+const close = vi.fn()
+const draw = vi.fn()
+const dispose = vi.fn()
+const put = vi.fn()
+const encode = vi.fn()
+const canvases: { width: number }[] = []
+const source = { data: new Uint8ClampedArray(4), width: 1, height: 1 }
+const setup = (model?: ImageModel) => {
+    const remover = new RemoveBackground({ model })
+    onTestFinished(() => remover.terminate())
+    return remover
+}
+
+beforeEach(() => {
+    vi.resetAllMocks()
+    canvases.length = 0
+    source.data.set([10, 20, 30, 255])
+    runtime.resize.mockReturnValue([1, 1])
+    runtime.loadProcessor.mockResolvedValue(Object.assign(runtime.process, { get_resize_output_image_size: runtime.resize, do_pad: false }))
+    runtime.process.mockImplementation(async (image) => {
+        // Transformers.js replaces the RGBA buffer when converting to RGB.
+        image.data = image.data.slice(0, 3)
+        return { pixel_values: { dispose } }
+    })
+    runtime.model.mockImplementation(async () => ({ mask: matte() }))
+    runtime.loadModel.mockResolvedValue(Object.assign(runtime.model, {
+        sessions: { model: { inputNames: ['input'], outputNames: ['mask'] } },
+    }))
+    vi.stubGlobal('fetch', fetchImage.mockImplementation(async () => new Response('png')))
+    vi.stubGlobal('createImageBitmap', decode.mockResolvedValue({ width: 1, height: 1, close }))
+    encode.mockResolvedValue(new Blob(['result']))
+    vi.stubGlobal('OffscreenCanvas', class {
+        constructor(public width: number, public height: number) {
+            canvases.push(this)
+        }
+
+        getContext = () => ({ drawImage: draw, getImageData: () => ({ ...source, data: source.data.slice() }), putImageData: put })
+        convertToBlob = encode
+    })
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+it.each(['cancelled', 'superseded'])('serializes decoding and prevents a %s image from overwriting the canvas', async (scenario) => {
+    const remover = setup()
     const canvas = document.createElement('canvas')
     const paint = vi.fn()
     const target = { getContext: () => ({ putImageData: paint }) }
     Object.defineProperty(canvas, 'transferControlToOffscreen', { value: () => target })
-    const draw = vi.fn()
-    const getImageData = () => ({ data: new Uint8ClampedArray([10, 20, 30, 255]), width: 1, height: 1 })
-    const context = { drawImage: draw, getImageData, putImageData: vi.fn() }
-    vi.stubGlobal('OffscreenCanvas', class {
-        getContext = () => context
-        convertToBlob = async () => new Blob(['result'])
-    })
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Unexpected network request')))
-    const remover = new RemoveBackground()
     const controller = new AbortController()
-    const result = { output: [{ mul: () => ({ to: vi.fn() }) }] }
-    let release!: () => void
-    const inFlight = new Promise<void>((resolve) => {
-        release = resolve
-    })
-    const model = vi.fn().mockReturnValueOnce(inFlight.then(() => result)).mockResolvedValue(result)
-    runtime.loadModel.mockResolvedValue(Object.assign(model, {
-        sessions: { model: { inputNames: ['input'], outputNames: ['output'] } },
-    }))
-    try {
-        const first = remover.predict('first', { canvas, signal: controller.signal })
-        await vi.waitFor(() => expect(model).toHaveBeenCalledOnce())
-        if (scenario === 'cancelled') {
-            controller.abort()
-            await expect(first).rejects.toMatchObject({ name: 'AbortError' })
-        }
-        await remover.predict('second')
-        expect(paint).toHaveBeenCalledOnce()
-        expect(paint.mock.calls[0][0].data[3]).toBe(125)
-        release()
-        if (scenario === 'superseded') {
-            await expect(first).resolves.toMatchObject({ status: 'result' })
-        }
-        await new Promise(resolve => setTimeout(resolve, 0))
-        expect(paint).toHaveBeenCalledOnce()
-        expect(runtime.resize).toHaveBeenCalledTimes(scenario === 'cancelled' ? 1 : 2)
-        expect(draw).toHaveBeenCalledTimes(scenario === 'cancelled' ? 1 : 2)
-        expect(runtime.loadModel).toHaveBeenCalledOnce()
+    const inFlight = Promise.withResolvers<void>()
+    const mask = matte()
+    const extra = matte()
+    runtime.model.mockReturnValueOnce(inFlight.promise.then(() => ({ mask, extra })))
+    const first = remover.predict('first', { canvas, signal: controller.signal })
+    await vi.waitFor(() => expect(runtime.model).toHaveBeenCalledOnce())
+    if (scenario === 'cancelled') {
+        controller.abort()
+        await expect(first).rejects.toMatchObject({ name: 'AbortError' })
     }
-    finally {
-        release()
-        remover.terminate()
-        vi.unstubAllGlobals()
+    const second = remover.predict('second')
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(fetchImage).toHaveBeenCalledOnce()
+    expect(close).toHaveBeenCalledOnce()
+    expect(paint).not.toHaveBeenCalled()
+    inFlight.resolve()
+    if (scenario === 'superseded') {
+        await expect(first).resolves.toMatchObject({ status: 'result' })
     }
+    await second
+    expect(paint).toHaveBeenCalledOnce()
+    expect(paint.mock.calls[0][0].data[3]).toBe(125)
+    expect(encode).toHaveBeenCalledTimes(scenario === 'cancelled' ? 1 : 2)
+    expect(runtime.loadModel).toHaveBeenCalledOnce()
+    expect(mask.dispose).toHaveBeenCalledOnce()
+    expect(extra.dispose).toHaveBeenCalledOnce()
+    expect(dispose).toHaveBeenCalledTimes(2)
+    expect(canvases.map(canvas => canvas.width)).toEqual([0, 0])
 })
 
 it('keeps MODNet in NCHW layout on WebGPU', async () => {
-    vi.clearAllMocks()
     vi.stubGlobal('navigator', { gpu: { requestAdapter: async () => ({}) } })
-    runtime.loadModel.mockResolvedValue({})
-    const remover = new RemoveBackground()
-    try {
-        await remover.init()
-        expect(runtime.loadModel).toHaveBeenCalledWith('Xenova/modnet', expect.objectContaining({
-            device: 'webgpu',
-            session_options: { executionProviders: [{ name: 'webgpu', preferredLayout: 'NCHW' }] },
-        }))
-    }
-    finally {
-        remover.terminate()
-        vi.unstubAllGlobals()
-    }
+    await setup().init()
+    expect(runtime.loadModel).toHaveBeenCalledWith('Xenova/modnet', expect.objectContaining({
+        device: 'webgpu',
+        session_options: { executionProviders: [{ name: 'webgpu', preferredLayout: 'NCHW' }] },
+    }))
 })
 
-it.each([[240, 320], [320, 213]])('removes padding before resizing a %i by %i matte and preserves source alpha', async (height, width) => {
-    vi.clearAllMocks()
-    const process = Object.assign(async () => ({ pixel_values: [1], reshaped_input_sizes: [[height, width]] }), { do_pad: true })
-    runtime.loadProcessor.mockResolvedValueOnce(process)
-    runtime.crop.mockResolvedValueOnce({ resize: runtime.resize })
-    const model = vi.fn().mockResolvedValue({ mask: [{ mul: () => ({ to: vi.fn() }) }] })
-    runtime.loadModel.mockResolvedValueOnce(Object.assign(model, {
-        sessions: { model: { inputNames: ['input.1'], outputNames: ['mask'] } },
-    }))
-    const rgba = new Uint8ClampedArray([10, 20, 30, 128])
-    vi.stubGlobal('OffscreenCanvas', class {
-        getContext = () => ({ drawImage: vi.fn(), getImageData: () => ({ data: rgba }), putImageData: vi.fn() })
-        convertToBlob = async () => new Blob(['result'])
-    })
-    const remover = new RemoveBackground({ model: 'BritishWerewolf/U-2-Netp' })
-    try {
-        await remover.predict('photo')
-        expect(runtime.crop).toHaveBeenCalledExactlyOnceWith([0, 0, width - 1, height - 1])
-        expect(runtime.resize).toHaveBeenCalledExactlyOnceWith(1, 1)
-        expect(rgba[3]).toBe(Math.round(128 * 125 / 255))
+it.each([[240, 320], [320, 213]])('excludes padding from a %i by %i matte and preserves source alpha', async (height, width) => {
+    runtime.loadProcessor.mockResolvedValueOnce(Object.assign(runtime.process, { do_pad: true }))
+    runtime.process.mockResolvedValueOnce({ pixel_values: { dispose }, reshaped_input_sizes: [[height, width]] })
+    const mask = matte(Array.from<number>({ length: 320 * 320 }).fill(0), 320)
+    for (let y = Math.floor((height - 1) / 2); y <= height / 2; y++) {
+        mask.data.fill(125 / 255, y * 320 + Math.floor((width - 1) / 2), y * 320 + Math.floor(width / 2) + 1)
     }
-    finally {
-        remover.terminate()
-        vi.unstubAllGlobals()
-    }
+    runtime.model.mockResolvedValueOnce({ mask })
+    source.data[3] = 128
+    await setup('BritishWerewolf/U-2-Netp').predict('photo')
+    expect(put.mock.calls[0][0].data[3]).toBe(63)
 })
 
 it.each([[0, 0], [128, 63], [255, 125]])('composes the matte with source alpha %i before RGB conversion can discard it', async (alpha, expected) => {
-    runtime.loadImage.mockResolvedValueOnce(imageFixture(alpha))
-    runtime.loadProcessor.mockResolvedValueOnce(async (input: ReturnType<typeof imageFixture>) => {
-        // Transformers.js converts its input to RGB in place. Drawing that image would restore alpha to 255.
-        input.alpha = 255
-        return { pixel_values: [1] }
-    })
-    const model = vi.fn().mockResolvedValue({ output: [{ mul: () => ({ to: vi.fn() }) }] })
-    runtime.loadModel.mockResolvedValueOnce(Object.assign(model, {
-        sessions: { model: { inputNames: ['input'], outputNames: ['output'] } },
-    }))
-    const rgba = new Uint8ClampedArray(4)
-    vi.stubGlobal('OffscreenCanvas', class {
-        getContext = () => ({
-            drawImage: (sourceAlpha: number) => {
-                rgba[3] = sourceAlpha
-            },
-            getImageData: () => ({ data: rgba }),
-            putImageData: vi.fn(),
-        })
-
-        convertToBlob = async () => new Blob(['result'])
-    })
-    const remover = new RemoveBackground()
-    try {
-        await remover.predict('transparent.png')
-        expect(rgba[3]).toBe(expected)
-    }
-    finally {
-        remover.terminate()
-        vi.unstubAllGlobals()
-    }
+    source.data[3] = alpha
+    await setup().predict('transparent.png')
+    expect([...put.mock.calls[0][0].data]).toEqual([10, 20, 30, expected])
 })
 
-it('skips preprocessing if the request was cancelled during decoding', async () => {
-    vi.clearAllMocks()
+it('interpolates soft edges at pixel centers without sampling bottom or right padding', () => {
+    const pixels = { width: 4, height: 4, data: new Uint8ClampedArray(64).fill(255) }
+    applyMatte(pixels, matte([0, 1, 0, 1, 0, 1, 0, 1, 0], 3), [2, 2])
+    const alpha = [...pixels.data.filter((_, i) => i % 4 === 3)]
+    const rows = [0, 4, 8, 12].map(offset => alpha.slice(offset, offset + 4))
+    expect(rows).toEqual([
+        [0, 64, 191, 255],
+        [64, 96, 159, 191],
+        [191, 159, 96, 64],
+        [255, 191, 64, 0],
+    ])
+})
+
+it('clamps out-of-range predictions and rejects invalid masks rather than corrupting pixels', () => {
+    const pixels = { ...source, data: source.data.slice() }
+    pixels.data[3] = 128
+    applyMatte(pixels, matte([1.2]))
+    expect(pixels.data[3]).toBe(128)
+    applyMatte(pixels, matte([-0.2]))
+    expect(pixels.data[3]).toBe(0)
+    expect(() => applyMatte(pixels, matte([Number.NaN]))).toThrow(RangeError)
+    expect(() => applyMatte(pixels, matte(), [1, 2])).toThrow(RangeError)
+})
+
+it('skips preprocessing and closes the bitmap on cancellation during decoding', async () => {
     const decoded = Promise.withResolvers<void>()
-    runtime.loadImage.mockImplementationOnce(async () => {
-        await decoded.promise
-        return imageFixture()
-    })
-    runtime.loadModel.mockResolvedValue({})
-    const remover = new RemoveBackground()
+    decode.mockReturnValueOnce(decoded.promise.then(() => ({ width: 1, height: 1, close })))
     const controller = new AbortController()
-    try {
-        const task = remover.predict('slow', { signal: controller.signal })
-        await vi.waitFor(() => expect(runtime.loadImage).toHaveBeenCalledOnce())
-        controller.abort()
-        await expect(task).rejects.toMatchObject({ name: 'AbortError' })
-        decoded.resolve()
-        await new Promise(resolve => setTimeout(resolve, 0))
-        expect(runtime.process).not.toHaveBeenCalled()
-    }
-    finally {
-        decoded.resolve()
-        remover.terminate()
-    }
+    const task = setup().predict('slow', { signal: controller.signal })
+    await vi.waitFor(() => expect(decode).toHaveBeenCalledOnce())
+    controller.abort()
+    await expect(task).rejects.toMatchObject({ name: 'AbortError' })
+    decoded.resolve()
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+    expect(runtime.process).not.toHaveBeenCalled()
+    expect(canvases).toEqual([])
+})
+
+it('removes queued work and interrupts an active fetch without blocking the next job', async () => {
+    fetchImage.mockImplementationOnce((_, { signal }) => new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    }))
+    const remover = setup()
+    const active = new AbortController()
+    const queued = new AbortController()
+    const first = remover.predict('fetching', { signal: active.signal })
+    const second = remover.predict('queued', { signal: queued.signal })
+    const last = remover.predict('last')
+    await vi.waitFor(() => expect(fetchImage).toHaveBeenCalledOnce())
+    queued.abort()
+    await expect(second).rejects.toMatchObject({ name: 'AbortError' })
+    active.abort()
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' })
+    await last
+    expect(fetchImage.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(['/fetching', '/last'])
+    expect(decode).toHaveBeenCalledOnce()
+})
+
+it('holds the queue through encoding and recovers after a non-cloneable runtime failure', async () => {
+    const remover = setup()
+    const failed = Promise.withResolvers<Blob>()
+    encode.mockReturnValueOnce(failed.promise)
+    const first = remover.predict('bad')
+    const second = remover.predict('good')
+    await vi.waitFor(() => expect(encode).toHaveBeenCalledOnce())
+    expect(fetchImage).toHaveBeenCalledOnce()
+    failed.reject(new RangeError('encode failed', { cause: () => {} }))
+    await expect(first).rejects.toMatchObject({ name: 'RangeError', message: 'encode failed' })
+    await expect(second).resolves.toMatchObject({ status: 'result' })
+    expect(canvases.map(canvas => canvas.width)).toEqual([0, 0])
+    expect(close).toHaveBeenCalledTimes(2)
+})
+
+it('releases temporary resources and reuses the worker after draw, inference and mask errors', async () => {
+    const remover = setup()
+    draw.mockImplementationOnce(() => {
+        throw new Error('draw failed')
+    })
+    const mask = matte([Number.NaN])
+    runtime.model.mockRejectedValueOnce(new Error('model failed')).mockResolvedValueOnce({ mask })
+    await expect(remover.predict('one')).rejects.toThrow('draw failed')
+    await expect(remover.predict('two')).rejects.toThrow('model failed')
+    await expect(remover.predict('three')).rejects.toThrow('Non-finite')
+    await remover.predict('four')
+    expect(close).toHaveBeenCalledTimes(4)
+    expect(dispose).toHaveBeenCalledTimes(3)
+    expect(mask.dispose).toHaveBeenCalledOnce()
+    expect(canvases.map(canvas => canvas.width)).toEqual([0, 0, 0, 0])
+    expect(encode).toHaveBeenCalledOnce()
+})
+
+it('cancels a rejected response without including the URL in the error', async () => {
+    const cancel = vi.fn()
+    fetchImage.mockResolvedValueOnce(new Response(new ReadableStream({ cancel }), { status: 404 }))
+    await expect(setup().predict('/image?private=1')).rejects.toMatchObject({ message: 'Cannot read image (HTTP 404)' })
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(decode).not.toHaveBeenCalled()
+})
+
+it('enforces the actual byte count with no Content-Length before decoding', async () => {
+    const cancel = vi.fn()
+    const chunk = new Uint8Array(1024 * 1024)
+    let read = 0
+    const body = new ReadableStream({
+        pull(controller) {
+            if (++read > MAX_IMAGE_BYTES / chunk.length + 2) {
+                controller.close()
+            }
+            else {
+                controller.enqueue(chunk)
+            }
+        },
+        cancel,
+    })
+    fetchImage.mockResolvedValueOnce(new Response(body))
+    await expect(setup().predict('large')).rejects.toThrow('25 MiB')
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(decode).not.toHaveBeenCalled()
+})
+
+it.each([[8193, 10], [10, 8193], [4096, 4097]])('rejects a %i by %i bitmap before allocating a canvas', async (width, height) => {
+    decode.mockResolvedValueOnce({ width, height, close })
+    await expect(setup().predict('large')).rejects.toThrow('pixels')
+    expect(close).toHaveBeenCalledOnce()
+    expect(canvases).toEqual([])
+})
+
+it.each([[512, 262144], [320, 0]])('rejects a %i by %i model input before preprocessing', async (width, height) => {
+    runtime.resize.mockReturnValueOnce([width, height])
+    await expect(setup().predict('strip')).rejects.toThrow('aspect ratio')
+    expect(close).toHaveBeenCalledOnce()
+    expect(runtime.process).not.toHaveBeenCalled()
+    expect(canvases[0].width).toBe(0)
 })

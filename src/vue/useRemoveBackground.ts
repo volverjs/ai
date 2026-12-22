@@ -1,22 +1,39 @@
 import type { Ref } from 'vue'
 import type { ImageOptions } from '../models'
-import { onMounted, ref, unref, watch } from 'vue'
+import type { RemoveBackgroundBatchOptions } from '../RemoveBackground'
+import type { RemoveBackgroundEncoding, RemoveBackgroundSource } from '../types'
+import { nextTick, onMounted, onScopeDispose, ref, unref, watch } from 'vue'
 import { runtimeOptions } from '../models'
 import { RemoveBackground } from '../RemoveBackground'
 import { useLatest } from './useLatest'
 import { createWorkerPool, useWorkerState } from './useWorker'
 
-type Source = string | File
-type Canvas = HTMLCanvasElement | Ref<HTMLCanvasElement | undefined>
+type Canvas = HTMLCanvasElement | Ref<HTMLCanvasElement | null | undefined>
 const acquire = createWorkerPool<RemoveBackground>()
+
+const mountedCanvas = async (target: Canvas, signal: AbortSignal) => {
+    // A synchronous source watcher may run before Vue has even queued the conditional render.
+    await Promise.resolve()
+    await nextTick()
+    signal.throwIfAborted()
+    const canvas = unref(target)
+    if (!canvas) {
+        throw new DOMException('Mount the requested canvas before processing an image', 'InvalidStateError')
+    }
+    return canvas
+}
 
 export const useRemoveBackground = (config: ImageOptions & { global?: boolean } = {}) => {
     const key = JSON.stringify([config.model ?? 'Xenova/modnet', runtimeOptions(config)])
+    const scope = new AbortController()
+    onScopeDispose(() => scope.abort())
+    const scoped = (signal?: AbortSignal) => signal ? AbortSignal.any([scope.signal, signal]) : scope.signal
     const backgroundRemover = acquire(() => new RemoveBackground(config), config.global, key)
     const { init: initialize, ...state } = useWorkerState(backgroundRemover)
     let boundCanvas: HTMLCanvasElement | undefined
-    const init = (options?: { canvas?: Canvas }) => initialize((signal) => {
-        const canvas = unref(options?.canvas) ?? boundCanvas
+    const init = (options?: { canvas?: Canvas }) => initialize(async (signal) => {
+        const target = options?.canvas
+        const canvas = target ? unref(target) ?? await mountedCanvas(target, signal) : boundCanvas
         const pending = backgroundRemover.init({ signal, canvas })
         if (canvas && backgroundRemover.ownsCanvas(canvas)) {
             boundCanvas = canvas
@@ -24,12 +41,15 @@ export const useRemoveBackground = (config: ImageOptions & { global?: boolean } 
         return pending
     })
 
-    const predict = (url: Ref<Source | undefined> | Source | undefined, {
+    const predictBatch = (sources: Iterable<RemoveBackgroundSource>, options: RemoveBackgroundBatchOptions = {}) =>
+        backgroundRemover.predictBatch(sources, { ...options, signal: scoped(options.signal) })
+
+    const predict = (url: Ref<RemoveBackgroundSource | undefined> | RemoveBackgroundSource | undefined, {
         canvas,
         type,
         quality,
         immediate = true,
-    }: { canvas?: Canvas, type?: 'image/jpeg' | 'image/png' | 'image/webp', quality?: number, immediate?: boolean } = {}) => {
+    }: RemoveBackgroundEncoding & { canvas?: Canvas, immediate?: boolean } = {}) => {
         const { run, reset, ...operation } = useLatest<Blob | undefined>(undefined)
         const resultUrl = ref<string>()
         watch(operation.result, (blob, _, onCleanup) => {
@@ -45,23 +65,16 @@ export const useRemoveBackground = (config: ImageOptions & { global?: boolean } 
                 return reset()
             }
             return run(async (signal) => {
-                const input = typeof source === 'string' ? source : URL.createObjectURL(source)
-                try {
-                    const target = unref(canvas) ?? boundCanvas
-                    const result = await backgroundRemover.predict(input, {
-                        canvas: target,
-                        render: !!target,
-                        type,
-                        quality,
-                        signal,
-                    })
-                    return result.output
-                }
-                finally {
-                    if (typeof source !== 'string') {
-                        URL.revokeObjectURL(input)
-                    }
-                }
+                const request = scoped(signal)
+                const target = canvas ? unref(canvas) ?? await mountedCanvas(canvas, request) : boundCanvas
+                const result = await backgroundRemover.predict(source, {
+                    canvas: target,
+                    render: !!target,
+                    type,
+                    quality,
+                    signal: request,
+                })
+                return result.output
             })
         }
         watch(() => unref(url), source => execute(source), { flush: 'sync' })
@@ -76,5 +89,5 @@ export const useRemoveBackground = (config: ImageOptions & { global?: boolean } 
         return { ...state, ...operation, resultUrl, execute }
     }
 
-    return { init, predict, ready: state.isReady, backgroundRemover, ...state }
+    return { init, predict, predictBatch, ready: state.isReady, backgroundRemover, ...state }
 }

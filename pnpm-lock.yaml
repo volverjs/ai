@@ -94,6 +94,9 @@ importers:
       stylelint-config-standard-scss:
         specifier: ^18.0.0
         version: 18.0.0(postcss@8.5.35)(stylelint@18.2.0)
+      tesseract.js-core:
+        specifier: 6.1.2
+        version: 6.1.2
       typescript:
         specifier: ~6.0.3
         version: 6.0.3
@@ -3297,6 +3300,9 @@ packages:
   tapable@2.2.1:
     resolution: {integrity: sha512-GNzQvQTOIP6RyTfE2Qxb8ZVlNmw0n88vp1szwWRimP02mnTsx3Wtn5qRdqY9w2XduFNUgvOwhNnQsjwCp+kqaQ==}
     engines: {node: '>=6'}
+
+  tesseract.js-core@6.1.2:
+    resolution: {integrity: sha512-pv4GjmramjdObhDyR1q85Td8X60Puu/lGQn7Kw2id05LLgHhAcWgnz6xSdMCSxBMWjQDmMyDXPTC2aqADdpiow==}
 
   tinybench@6.2.5:
     resolution: {integrity: sha512-b/8GRMdnY4cqkfCLyaFpTGIv1qwfi3oT0mWaepwT++6Z/ZrYehNfZZ2JDKVLKGhNoEkS3IIB1ELtCT0XS5DtOA==}
@@ -7061,6 +7067,8 @@ snapshots:
   tagged-tag@1.0.0: {}
 
   tapable@2.2.1: {}
+
+  tesseract.js-core@6.1.2: {}
 
   tinybench@6.2.5: {}
 

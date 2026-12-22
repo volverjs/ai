@@ -45,6 +45,13 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | never
     >,
+    '/examples/ocr': RouteRecordInfo<
+      '/examples/ocr',
+      '/examples/ocr',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
     '/examples/remove-background': RouteRecordInfo<
       '/examples/remove-background',
       '/examples/remove-background',
@@ -97,6 +104,14 @@ declare module 'vue-router/auto-routes' {
     'docs/pages/examples/i18n.vue': {
       routes:
         | '/examples/i18n'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'docs/pages/examples/ocr.vue': {
+      routes:
+        | '/examples/ocr'
       views:
         | never
       pathParamNames:

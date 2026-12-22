@@ -1,5 +1,7 @@
+export * from './useCamera'
 export * from './useEmbedding'
 export * from './useLanguageDetector'
+export * from './useOcr'
 export * from './useRemoveBackground'
 export * from './useSemanticCombobox'
 export * from './useSemanticSearch'

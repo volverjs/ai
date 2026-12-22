@@ -64,6 +64,8 @@ const nllbCode = (tag: string) => {
             }
         }
         codes.set('ko-Kore', 'kor_Hang')
+        codes.set('no-Latn', 'nob_Latn')
+        codes.set('ps-Arab', 'pbt_Arab')
     }
     const locale = parseLanguage(tag).maximize()
     const code = codes.get(locale.baseName) ?? codes.get(`${locale.language}-${locale.script}`)

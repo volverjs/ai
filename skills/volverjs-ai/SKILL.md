@@ -2,8 +2,10 @@
 name: volverjs-ai
 description: >-
   Use when developing with @volverjs/ai in TypeScript or Vue 3, or adding local
-  inference to a Volver application: browser-native translation, Transformers.js
-  fallback, image cutouts, MiniLM embeddings, keyword or hybrid search, VVAI
+  inference to a Volver application: language detection, browser-native translation,
+  Transformers.js fallback, glossaries, Whisper transcription, microphone capture,
+  SRT or WebVTT subtitles, camera scans, Tesseract OCR, document translation,
+  batch background removal, MiniLM embeddings, keyword or hybrid search, VVAI
   snapshots, incremental indexes, or semantic VvCombobox product search.
   Covers Worker ownership, download consent, offline model mirrors and privacy.
   Do not use for unrelated cloud LLM APIs or ordinary selects without AI search.
@@ -20,9 +22,11 @@ The checkout may use a placeholder package version. Do not infer the available
 API from the version string alone.
 
 - The 0.1.1 release includes translation and background removal.
-- Embeddings, search, portable indexes and the combobox adapter belong to the
-  0.2 line. Check that the installed build exports them. Do not tell users of an
-  older build to import a missing symbol, or silently change their dependency.
+- 0.2 adds embeddings, search, portable indexes and the combobox adapter.
+- 0.3 adds language detection, transcription, microphone capture and subtitle export.
+- 0.4 adds OCR, document scans, camera capture, glossaries, file inputs to the
+  core cutout API and `predictBatch`. Check exports before using newer methods.
+  Do not silently change a consumer's dependency.
 - Import framework-independent classes from `@volverjs/ai` and Vue composables
   from `@volverjs/ai/vue`. Keep Vue and UI packages out of core consumers.
 
@@ -33,8 +37,10 @@ actual data model, ID type and runtime constraints, not just the example fields.
 
 | Request | Read | First decision |
 | --- | --- | --- |
-| Translate a language pair | [Translation](references/translation.md) | Probe native availability before offering a fallback model. |
-| Make a transparent PNG | [Background removal](references/background-removal.md) | Choose a portrait or general foreground model. |
+| Detect a language, translate or apply a glossary | [Translation](references/translation.md) | Confirm uncertain languages and separate translation consent from detection. |
+| Transcribe audio or record a clip | [Speech and subtitles](references/speech.md) | Select the spoken language. Request microphone access only for recording. |
+| Scan a document, read or translate text in an image | [Camera and OCR](references/ocr.md) | Separate capture, processing, review and translation. |
+| Make transparent PNGs from one file or a batch | [Background removal](references/background-removal.md) | Choose a portrait or general foreground model. |
 | Obtain vectors for short text | [Embeddings](references/embeddings.md) | Pick one encoder and a stable vector space. |
 | Find products, help articles or identifiers | [Semantic search](references/semantic-search.md) | Use words for codes, cosine for paraphrases, hybrid for both. |
 | Avoid re-embedding a shared catalog on each device | [Precompiled indexes](references/precompiled-indexes.md) | Ship a trusted file with matching, authorized rows. |
@@ -54,9 +60,10 @@ actual data model, ID type and runtime constraints, not just the example fields.
 4. Check `modelInfo(id)` and the model's task, devices and revision. Use
    `getInferenceCapabilities(id, device)` to check device support. Never assume
    WebGPU works on every platform or for every model. Support a visible error path.
-5. For self-hosting, configure **both** `modelBaseUrl` and `wasmBaseUrl`. Use
-   trusted roots, never a URL supplied by an end user. Mirror the pinned model
-   revision and the matching ONNX runtime, including its executable `.mjs` files.
+5. For self-hosted Transformers.js, configure **both** `modelBaseUrl` and
+   `wasmBaseUrl`. Mirror the pinned model revision and matching ONNX runtime,
+   including executable `.mjs` files. For Tesseract use `assetBaseUrl` instead.
+   Use trusted roots, never a URL supplied by an end user.
    Check network requests for unwanted remote origins on a cold load.
 6. Pass an `AbortSignal` to core operations, ignore superseded Vue results, and
    terminate only workers the caller owns. Clearing an index does not terminate

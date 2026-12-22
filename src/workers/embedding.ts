@@ -4,7 +4,7 @@ import type { EmbeddingInputEvent } from '../types'
 import { pipeline } from '@huggingface/transformers'
 import { modelInfo, models } from '../models'
 import { WorkerStatus } from '../types'
-import { loadOptions, reportProgress } from './runtime'
+import { loadOptions, reportError, reportProgress } from './runtime'
 
 let extract: FeatureExtractionPipeline
 let model: EmbeddingModel
@@ -48,7 +48,7 @@ addEventListener('message', async ({ data }: MessageEvent<EmbeddingInputEvent>) 
         }
     }
     catch (error) {
-        postMessage({ status: WorkerStatus.Error, error, key: data.action === 'embed' ? data.key : undefined })
+        reportError(error, 'Embedding failed', data.action === 'embed' ? data.key : undefined)
     }
     finally {
         if (data.action === 'embed') {

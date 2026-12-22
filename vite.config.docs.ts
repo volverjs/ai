@@ -50,6 +50,17 @@ export default defineConfig(({ mode }) => ({
                     }),
                 }),
         }),
+        {
+            name: 'omit-markdown-hmr-id',
+            apply: 'build',
+            enforce: 'pre',
+            transform(code, id) {
+                // vite-plugin-markdown embeds the absolute source path even in production.
+                if (id.endsWith('.md')) {
+                    return code.replace(`\nVueComponent.__hmrId = ${JSON.stringify(id)}\n`, '\n')
+                }
+            },
+        },
         ESLint(),
     ],
     define: { __PACKAGE_VERSION__: JSON.stringify(packageJson.version) },

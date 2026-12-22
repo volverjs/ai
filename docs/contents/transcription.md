@@ -31,7 +31,7 @@ async function onTranscribe(file: File, signal?: AbortSignal) {
 
 Pass a non-empty `File` or `Blob` in a format the browser can decode, or a mono `Float32Array` of normalized PCM samples at 16,000 Hz. URLs are not accepted. The byte limit is 25 MiB before decoding and the duration limit is five minutes after decoding. Decoding uses Web Audio, resamples to 16 kHz and averages the channels. The browser may allocate memory for the entire decoded file before checking duration. A PCM input is copied, never detached.
 
-Choose a spoken language from `transcriptionLanguages`. A regional tag such as `it-IT` uses the primary language. The pinned Transformers.js version would assume English for an unspecified language, so the library requires a selection. Text language detection is not audio language detection. Whisper transcribes in the original language, not in English translation mode.
+Choose a spoken language from `transcriptionLanguages`. A regional tag such as `it-IT` uses the primary language. Whisper accepts Norwegian Bokmål (`nb-NO`) as `no` and keeps Nynorsk (`nn-NO`) separate as `nn`. The pinned Transformers.js version would assume English for an unspecified language, so the library requires a selection. Text language detection is not audio language detection. Whisper transcribes in the original language, not in English translation mode.
 
 ### Recording and cancellation
 
@@ -52,7 +52,7 @@ async function onRecord(signal: AbortSignal, stopButton: HTMLButtonElement) {
 }
 ```
 
-Recording stops after 120 seconds by default. Choose a positive limit up to 300 seconds. A recording is a local blob, not a live stream of transcripts. Review it before calling `transcribe`. If the browser cannot decode its recording format, try a WAV file instead.
+The recorder requests a stop after 120 seconds by default. Choose a positive limit up to 300 seconds. A delayed browser timer or codec padding can leave extra audio in the encoded blob. When you pass the original recording blob to `transcribe` in the same session, only samples up to the requested limit are transcribed. This does not trim the file itself. Imported files, copies and raw PCM still have a strict 300-second limit. Review the recording before transcribing it. If the browser cannot decode its recording format, try a WAV file instead.
 
 Aborting a transcription stops waiting immediately and suppresses stale results. The worker periodically yields between decoder steps to receive cancellation messages. Web Audio decoding or an ONNX operation already in progress may still finish. A shared initialization continues for other callers. Call `speech.terminate()` when finished with a standalone instance to release the worker.
 
@@ -83,6 +83,6 @@ async function onTranscribe() {
 
 ### Export and self-hosting
 
-`formatTranscript(output, 'txt')` returns plain text. `'srt'` and `'vtt'` serialize segment timings in seconds to millisecond timestamps. Check audio, text and boundaries before sharing: the model may omit speech, repeat phrases or invent words on noisy input. Timings are approximate, not word alignment. Use the plain text if there are no timed segments.
+`formatTranscript(output, 'txt')` returns plain text. `'srt'` and `'vtt'` serialize segment timings in seconds to millisecond timestamps. WebVTT escapes cue markup as entities. SRT keeps ampersands literal and uses a zero-width space after `<` and inside timing arrows in the cue text to prevent formatting or timing interpretation. Use TXT for an exact copy of the transcript text. Check the target player, audio and boundaries before sharing: the model may omit speech, repeat phrases or invent words on noisy input. Timings are approximate, not word alignment. Use the plain text if there are no timed segments.
 
 For an offline deployment set both `modelBaseUrl` and `wasmBaseUrl` to trusted HTTP(S) directories. Under the model root mirror `Xenova/whisper-tiny/resolve/5332fcc35e32a33b86612b9a57a89be7906102b1/` with `config.json`, `generation_config.json`, `preprocessor_config.json`, `tokenizer.json`, `tokenizer_config.json`, `special_tokens_map.json`, `onnx/encoder_model_quantized.onnx` and `onnx/decoder_model_merged_quantized.onnx`. Serve the matching ONNX Runtime Web `.mjs` and `.wasm` files from the runtime root. Never accept executable runtime URLs from user input.

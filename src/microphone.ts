@@ -1,16 +1,10 @@
-import { waitForAudio } from './audio'
+import { recordingLimits, releaseTracks as release, waitForMedia } from './media'
 import { MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS } from './types/transcription'
 
 export type MicrophoneRecording = {
     result: Promise<Blob>
     stop: () => void
     cancel: () => void
-}
-
-const release = (stream: MediaStream) => {
-    for (const track of stream.getTracks()) {
-        track.stop()
-    }
 }
 
 const capture = (stream: MediaStream, signal: AbortSignal, seconds: number): MicrophoneRecording => {
@@ -74,6 +68,7 @@ const capture = (stream: MediaStream, signal: AbortSignal, seconds: number): Mic
             return
         }
         const blob = new Blob(chunks, { type: chunks[0].type || recorder.mimeType })
+        recordingLimits.set(blob, seconds)
         cleanup()
         resolve(blob)
     }
@@ -105,7 +100,7 @@ export const startMicrophone = async ({ signal = new AbortController().signal, m
         return stream
     })
     try {
-        const stream = await waitForAudio(pending, signal)
+        const stream = await waitForMedia(pending, signal)
         signal.throwIfAborted()
         return capture(stream, signal, maxSeconds)
     }

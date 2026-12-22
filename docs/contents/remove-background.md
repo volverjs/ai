@@ -7,7 +7,7 @@ description: 'Isolate a subject in the browser and export a transparent image.'
 
 ### Choose a model
 
-- **People, pets and objects:** the playground uses [U²-Netp](https://huggingface.co/BritishWerewolf/U-2-Netp) (4.6 MB, Apache 2.0) on WebAssembly. It works best with one prominent subject.
+- **People, pets and objects:** try [U²-Netp](https://huggingface.co/BritishWerewolf/U-2-Netp) (4.6 MB, Apache 2.0) on WebAssembly. It works best with one prominent subject.
 - **Human portraits:** `new RemoveBackground()` defaults to [MODNet](https://huggingface.co/Xenova/modnet) (26 MB, Apache 2.0). It selects WebGPU when available, otherwise WebAssembly.
 - **General subjects with BRIA:** `briaai/RMBG-1.4` requires a separate agreement for commercial use. Check the [model license](https://huggingface.co/briaai/RMBG-1.4) before loading it.
 
@@ -19,9 +19,11 @@ const removeBackground = new RemoveBackground({
 })
 ```
 
+In the [playground](./#/examples/remove-background), choose a photo, then run one model. Inspect the edges against black and white. For a comparison, run the other model on the same photo. Switch between the two PNGs without running inference again. Replacing or clearing the photo discards both results. Captioning is a separate experiment and never runs automatically.
+
 ### Process an image
 
-Pass `predict` a URL for an image in your app, a blob URL or a remote image that allows cross-origin requests. The `output` is a PNG blob by default.
+Pass `predict` a `File`, `Blob`, URL string relative to your page, blob URL or remote image URL that allows cross-origin requests. The `output` is a PNG blob by default. Local files stay on the device. The library revokes temporary input URLs that it creates, but never revokes a URL you pass in.
 
 ```typescript
 const sourceImageURL = '/photos/dog.jpg'
@@ -38,7 +40,35 @@ const result = await removeBackground.predict(sourceImageURL, {
 const previewURL = URL.createObjectURL(result.output)
 ```
 
-Call `URL.revokeObjectURL(previewURL)` when you discard the preview.
+Call `URL.revokeObjectURL(previewURL)` when you discard the preview. The model's mask multiplies the original alpha. A transparent pixel cannot become opaque. This does not guarantee that the model will keep every translucent detail.
+
+### Process a batch
+
+`predictBatch` accepts a synchronous iterable such as a `FileList`, array or generator. Nothing loads until you start iterating. Each step yields `{ index, output, status, key }` in input order. The worker does not start the next image until you ask for it. To avoid holding all the PNGs in memory, finish saving or reviewing each one before continuing.
+
+```typescript
+import { RemoveBackground } from '@volverjs/ai'
+
+async function processFiles(files: FileList, signal: AbortSignal, save: (index: number, image: Blob) => Promise<void>) {
+    const remover = new RemoveBackground({ model: 'BritishWerewolf/U-2-Netp' })
+    try {
+        for await (const { index, output } of remover.predictBatch(files, { signal })) {
+            await save(index, output)
+        }
+    }
+    finally {
+        remover.terminate()
+    }
+}
+```
+
+A batch stops at the first failure. Breaking out of the loop skips the remaining images. To stop while waiting for an image, abort the signal. This cancels the caller and any active image fetch. The browser may finish a decode, model operation or encode already in progress. Your `save` function handles its own cancellation. Other requests can keep using the worker.
+
+In Vue, call `const { predictBatch } = useRemoveBackground({ model: 'BritishWerewolf/U-2-Netp' })` during setup. Use the same `for await` loop in an event handler. Catch errors from the iterator and handle `AbortError` when the scope closes. Vue releases the worker when the last scope using it closes. Do not terminate a shared worker yourself.
+
+**Limits per image:** 25 MiB of encoded data, 16,777,216 decoded pixels and 8,192 pixels per side. The browser may allocate the decoded bitmap before dimensions are known. The model's resized input must have between 1 and 2,048 pixels on each side. Crop extreme panoramas if the processor cannot meet this limit. File inputs use temporary blob URLs, so the worker must be allowed to fetch `blob:` URLs.
+
+Batches never bind or paint a canvas, even when the instance owns one. Concurrent calls to `predict` still receive independent blobs, but each worker now processes just one image at a time. `Promise.all` still retains your inputs and results. Use the iterator for large collections.
 
 ### Canvas
 
@@ -63,7 +93,7 @@ await canvasRemover.predict(sourceImageURL, { canvas })
 
 ### Vue.js
 
-Pass the same model to `useRemoveBackground` to reproduce the playground. The composable manages the preview URL for you.
+Choose a model when calling `useRemoveBackground`. For single predictions the composable manages the preview URL for you.
 
 ```markup
 <script lang="ts" setup>
@@ -84,7 +114,7 @@ const { resultUrl } = predict(sourceImageURL)
 ```
 The `resultUrl` reactive property contains the URL of the processed image. Change the `sourceImageURL` to trigger the background removal process.
 
-To use a canvas element, pass the canvas element to the `predict` method.
+To use a canvas element, pass its ref to `predict` before the first load. If the element is conditional, Vue waits for the pending render. A missing target produces `InvalidStateError` instead of starting a blob-only job. Keep the same canvas mounted once bound, for example with `v-show`. Use a separate instance for a replacement canvas.
 
 ```markup
 <script lang="ts" setup>

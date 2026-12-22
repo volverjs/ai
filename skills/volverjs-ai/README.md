@@ -1,6 +1,6 @@
 # Volver AI skill
 
-Use this skill when building on-device translation, background removal and local search with `@volverjs/ai`. The [entry point](SKILL.md) routes each task to a small reference with API examples, lifecycle rules and checks.
+Use this skill for on-device language detection, translation, glossaries, transcription, document scanning, OCR, background removal and local search with `@volverjs/ai`. The [entry point](SKILL.md) routes each task to a small reference with API examples, lifecycle rules and checks.
 
 ## Installation
 
@@ -21,7 +21,10 @@ The skill does not install the library, download model weights or grant access t
 ## Example prompts
 
 - Translate English to Italian using the browser first. Never download a fallback model without asking.
-- Produce a transparent cutout from a local photo while keeping existing transparency.
+- Detect the source language, confirm the translation direction and apply a product glossary.
+- Record a short microphone clip on demand and export reviewed Whisper subtitles.
+- Scan a page from the camera, correct Italian OCR and translate the approved text.
+- Process a batch of local photos one at a time without increasing input opacity.
 - Generate a portable index of our authorized product rows and update it from yesterday's snapshot.
 - Use a `VvCombobox` for product lookup by SKU and natural language, with keyword search before consent.
 

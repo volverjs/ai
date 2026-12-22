@@ -1,7 +1,7 @@
 import type { ImageOptions } from './models'
-import type { RemoveBackgroundInputEvent, RemoveBackgroundResult, RemoveBackgroundWorkerResult, WorkerProgressEvent } from './types'
+import type { RemoveBackgroundEncoding, RemoveBackgroundInputEvent, RemoveBackgroundResult, RemoveBackgroundSource, RemoveBackgroundWorkerResult, WorkerProgressEvent } from './types'
 import { runtimeOptions } from './models'
-import { RemoveBackgroundAction } from './types'
+import { MAX_IMAGE_BYTES, RemoveBackgroundAction } from './types'
 import { WorkerProxy } from './WorkerProxy'
 import RemoveBackgroundWorker from './workers/removeBackground?worker'
 
@@ -10,6 +10,9 @@ type InitOptions = {
     signal?: AbortSignal
     canvas?: HTMLCanvasElement
 }
+
+export type RemoveBackgroundBatchOptions = Omit<InitOptions, 'canvas'> & RemoveBackgroundEncoding
+export type RemoveBackgroundRequest = InitOptions & RemoveBackgroundEncoding & { render?: boolean }
 
 export class RemoveBackground extends WorkerProxy<RemoveBackgroundResult> {
     private _canvas?: HTMLCanvasElement
@@ -44,35 +47,69 @@ export class RemoveBackground extends WorkerProxy<RemoveBackgroundResult> {
         }, config)
     }
 
-    public async predict(url: string, config?: InitOptions & {
-        render?: boolean
-        type?: 'image/jpeg' | 'image/png' | 'image/webp'
-        quality?: number
-    }) {
-        // Resolve relative inputs against the page, not the bundled worker asset.
-        const source = new URL(url, globalThis.document?.baseURI ?? globalThis.location.href)
-        await this.init(config)
-        const render = !!this.surface && config?.render !== false
-        const signal = config?.signal
-        const result: RemoveBackgroundWorkerResult = await this.request((key) => {
-            if (render) {
-                this.latestRenderKey = key
-            }
-            this.worker.postMessage({
-                action: RemoveBackgroundAction.Predict,
-                url: source.href,
-                render,
-                config: { type: config?.type, quality: config?.quality },
-                key,
-            } satisfies RemoveBackgroundInputEvent)
-        }, config)
-        signal?.throwIfAborted()
-        const { pixels, ...event } = result
-        if (pixels && this.surface && this.latestRenderKey === event.key && !this.terminated) {
-            this.surface.width = pixels.width
-            this.surface.height = pixels.height
-            this.surface.getContext('2d')!.putImageData(pixels, 0, 0)
+    private paint({ pixels, key }: RemoveBackgroundWorkerResult) {
+        if (!pixels || !this.surface || this.latestRenderKey !== key || this.terminated) {
+            return
         }
-        return event
+        this.surface.width = pixels.width
+        this.surface.height = pixels.height
+        this.surface.getContext('2d')!.putImageData(pixels, 0, 0)
+    }
+
+    public async predict(source: RemoveBackgroundSource, options: RemoveBackgroundRequest = {}) {
+        const config = { ...options }
+        config.signal?.throwIfAborted()
+        if (typeof source !== 'string' && (!source.size || source.size > MAX_IMAGE_BYTES)) {
+            throw new RangeError('Choose a non-empty image of at most 25 MiB')
+        }
+        // Resolve relative inputs against the page, not the bundled worker asset.
+        const url = typeof source === 'string'
+            ? new URL(source, globalThis.document?.baseURI ?? globalThis.location.href).href
+            : URL.createObjectURL(source)
+        try {
+            await this.init(config)
+            const render = !!this.surface && config.render !== false
+            const result: RemoveBackgroundWorkerResult = await this.request((key) => {
+                if (render) {
+                    this.latestRenderKey = key
+                }
+                this.worker.postMessage({
+                    action: RemoveBackgroundAction.Predict,
+                    url,
+                    render,
+                    config: { type: config.type, quality: config.quality },
+                    key,
+                } satisfies RemoveBackgroundInputEvent)
+            }, config)
+            config.signal?.throwIfAborted()
+            if (render) {
+                this.paint(result)
+            }
+            const { pixels, ...event } = result
+            return event
+        }
+        finally {
+            if (typeof source !== 'string') {
+                URL.revokeObjectURL(url)
+            }
+        }
+    }
+
+    public async* predictBatch(sources: Iterable<RemoveBackgroundSource>, options: RemoveBackgroundBatchOptions = {}) {
+        const { type, quality, onProgress } = options
+        const signal = this.lifetimeSignal(options.signal)
+        signal.throwIfAborted()
+        if (typeof sources === 'string') {
+            throw new TypeError('Pass an iterable of images, not a single URL')
+        }
+        let index = 0
+        for (const source of sources) {
+            const result = await this.predict(source, { type, quality, onProgress, signal, render: false })
+            signal.throwIfAborted()
+            yield { index, ...result }
+            // Do not advance a lazy source after cancellation between results.
+            signal.throwIfAborted()
+            index++
+        }
     }
 }

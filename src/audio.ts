@@ -1,16 +1,6 @@
 import type { TranscriptionInput } from './types/transcription'
+import { recordingLimits, waitForMedia } from './media'
 import { MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, TRANSCRIPTION_SAMPLE_RATE } from './types/transcription'
-
-export const waitForAudio = <T>(pending: Promise<T>, signal: AbortSignal) => new Promise<T>((resolve, reject) => {
-    const abort = () => reject(signal.reason)
-    if (signal.aborted) {
-        abort()
-    }
-    else {
-        signal.addEventListener('abort', abort, { once: true })
-    }
-    void pending.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
-})
 
 const checkLength = (length: number) => {
     if (!length || length > MAX_AUDIO_SECONDS * TRANSCRIPTION_SAMPLE_RATE) {
@@ -28,13 +18,15 @@ const decode = async (blob: Blob, signal: AbortSignal) => {
     if (typeof OfflineAudioContext === 'undefined') {
         throw new DOMException('Audio decoding requires Web Audio', 'NotSupportedError')
     }
-    const data = await waitForAudio(blob.arrayBuffer(), signal)
+    const data = await waitForMedia(blob.arrayBuffer(), signal)
     signal.throwIfAborted()
     const context = new OfflineAudioContext(1, 1, TRANSCRIPTION_SAMPLE_RATE)
-    const decoded = await waitForAudio(context.decodeAudioData(data), signal)
+    const decoded = await waitForMedia(context.decodeAudioData(data), signal)
     signal.throwIfAborted()
-    checkLength(decoded.length)
-    const mono = new Float32Array(decoded.length)
+    const limit = recordingLimits.get(blob)
+    const length = limit === undefined ? decoded.length : Math.min(decoded.length, Math.ceil(limit * TRANSCRIPTION_SAMPLE_RATE))
+    checkLength(length)
+    const mono = new Float32Array(length)
     for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
         const samples = decoded.getChannelData(channel)
         for (let i = 0; i < mono.length; i++) {
