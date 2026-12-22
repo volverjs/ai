@@ -45,6 +45,43 @@ For an automatic session use `new Translator({ ...options, allowFallback: true }
 
 The native API requires a secure context and may need a user gesture for downloads. Use an explicit `native` session inside the gesture if the activation window is short. Native translation returns the final `output`; streaming `onUpdate` is specific to Transformers.js. Use `translator.provider` to inspect the engine and `terminate()` to release it.
 
+### Configure a glossary
+
+The local Translator example, [Image OCR](./#/examples/ocr) and [i18n playground](./#/examples/i18n) have an optional **Glossary** panel. Enter one `Source term = Target term` per line. Changes apply to the next translation or suggestion, never retroactively to a reviewed draft. The editors keep terms in memory only. Use **Reset glossary** to clear the list and restore calendar labels.
+
+```typescript
+import { createGlossary, Translator } from '@volverjs/ai'
+
+const glossary = createGlossary({
+    'Codice articolo': 'Item code',
+    'Magazzino': 'Warehouse',
+    'Martedì': 'Tue',
+})
+const translator = new Translator({
+    provider: 'transformers',
+    model: 'Xenova/opus-mt-it-en',
+    from: 'it',
+    to: 'en',
+    glossary,
+})
+try {
+    const { output } = await translator.translate('Martedì 10:45')
+    // Tue 10:45
+}
+finally {
+    translator.terminate()
+}
+```
+
+A plain object works too. `createGlossary` validates the dictionary and returns an immutable snapshot that can be reused across calls. Provide entries in the direction you intend to translate. Terms are not automatically reversed or inferred from language detection. Supply a request-level `glossary` to replace the constructor dictionary for that request, or `{}` to ignore its terms. `calendarGlossary` is a separate switch.
+
+- **Calendar labels:** Italian and English weekdays and months are built in for both directions. The rule applies to a whole label, optionally followed by a clock time for weekdays or a four-digit year for months. It does not replace words inside ordinary sentences. English `May`, `March` and `August` need the year to avoid ambiguous readings. Set `calendarGlossary: false` to disable these rules.
+- **Custom terms:** the longest matching phrase takes precedence over shorter terms and built-in labels. Matching uses NFC normalization and lowercase comparisons. Replacement text is literal, keeps the supplied case and is never processed again. Use whole words and single spaces between words. Punctuation inside `Cod. articolo`, `P. IVA` or `Ricerca & sviluppo` is part of the phrase. A trailing delimiter such as a colon stays outside the match unless the term includes it. The glossary does not match arbitrary substrings or interpret regular expressions.
+- **Limits:** up to 256 entries. Source terms have at most 120 UTF-16 code units and translations at most 300. Use non-empty, trimmed, single-line strings. Duplicate normalized keys are rejected. If calendar labels would split a request into more than 256 prose fragments, the engine handles those labels as ordinary text. Custom terms still apply. If those terms alone exceed the fragment limit, the request fails before inference. Identical prose fragments are translated once per request, never cached across requests.
+- **Inference:** a fully covered request returns the usual result event without initializing the provider or downloading model weights. A worker script may already exist. `ready` still describes the engine, not the availability of dictionary entries. Provider validation and cancellation still apply. Text between matched terms is translated separately and in order. This can change grammar, so use precise phrases and review mixed results. The glossary is not a redaction tool.
+
+`useTranslator` and `useOcrTranslator` accept the same constructor options. A manual Vue call can pass overrides as the second argument to `job.execute(text, { glossary })` or `ocrTranslator.translate(reading, { glossary })`. `translateOcr` also accepts them in its options. OCR checks matching phrases before splitting sentences, leaving numeric identifiers and times untouched. For example, `May 2027` is a dated heading in `Translator.translate`, but the OCR path sends only `May` to the translator. Use an explicit glossary entry for ambiguous headings on a calendar page. Vue I18n protects placeholders and plural branches before translating prose, then validates the assembled draft as usual.
+
 ### Detect the source language
 
 Detection and translation are independent. `new LanguageDetector()` uses the browser API. `provider: 'local'` loads a dedicated worker with the extra-small [ELD](https://github.com/nitotm/efficient-language-detector-js) database (60 languages, Apache 2.0). The worker is bundled with the package, not fetched from a model hub. A browser may need to fetch the worker script from your application on first use.
@@ -106,6 +143,10 @@ async function translateOnClick(text: string) {
 
 `languages.detector` exposes only `detect` for use as a translation source. Disposing the Vue scope cancels requests made through that handle. With `global: true`, matching provider and fallback settings share a session until the last scope releases it. If you need to review the language first, use `languages.detect(text)` and confirm the proposed pair before calling `translate`.
 
+### Translate text from an image
+
+The [Image OCR playground](./#/examples/ocr) lets you correct text before translating it. The OCR language is a dictionary choice, not a detection result. To check a source before selecting a target, pass predictions to `resolveSourceLanguage`. It returns a language tag or throws on uncertain or indeterminate readings. Confirm the direction before invoking `translateOcr` or `useOcrTranslator`. See the [OCR guide](./#/ocr) for examples and document limits.
+
 ### Review Vue I18n files
 
 Open [Examples > i18n playground](./#/examples/i18n) to compare a source locale with a target locale. The example uses English YAML and Italian JSON. Choose **Clear both** to start from scratch. Paste or open one UTF-8 mapping per language (not a wrapper containing several locales). Select the formats independently, enter BCP 47 tags such as `en-GB` and `it`, then choose **Compare files**. Leave the target empty to create a new locale. Changing either input discards previous drafts and approvals.
@@ -150,7 +191,7 @@ const translated = await translator.translate(text, {
 })
 ```
 
-For NLLB, use one of the 202 [language tokens in the pinned tokenizer](https://huggingface.co/Xenova/nllb-200-distilled-600M/blob/261c31d1a5732c67cdd16d80e8d6088507c7ccea/special_tokens_map.json) or a matching BCP 47 tag. For example, `ko` maps to `kor_Hang`. Use the exact token for language variants that share a browser alias.
+For NLLB, use one of the 202 [language tokens in the pinned tokenizer](https://huggingface.co/Xenova/nllb-200-distilled-600M/blob/261c31d1a5732c67cdd16d80e8d6088507c7ccea/special_tokens_map.json) or a matching BCP 47 tag. For example, `ko` maps to `kor_Hang`. For Norwegian, `no` defaults to Bokmål (`nob_Latn`), while `nn` selects Nynorsk (`nno_Latn`). The general Pashto tag `ps` defaults to Southern Pashto (`pbt_Arab`). These are NLLB defaults, not dialect detection. Use the exact token for language variants that share a browser alias.
 
 ### Listen updates
 

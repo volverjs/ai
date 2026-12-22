@@ -22,7 +22,7 @@ maintained with ❤️ by
 </div>
 
 ## Get Started
-Volver AI searches local collections, generates embeddings, detects languages, translates text, transcribes audio and removes image backgrounds in the browser. Translation can use the [browser Translator API](https://developer.mozilla.org/en-US/docs/Web/API/Translator). Model inference runs in dedicated [Transformers.js](https://huggingface.co/docs/transformers.js) workers. The TypeScript API works without Vue. Vue 3 composables are available from `@volverjs/ai/vue`.
+Volver AI scans documents, reads printed text, removes image backgrounds, detects languages, translates text, transcribes audio, generates embeddings and searches local collections in the browser. OCR runs in a dedicated Tesseract worker. Translation can use the [browser Translator API](https://developer.mozilla.org/en-US/docs/Web/API/Translator) or a local [Transformers.js](https://huggingface.co/docs/transformers.js) worker. The TypeScript API works without Vue. Vue 3 composables are available from `@volverjs/ai/vue`.
 
 > [!IMPORTANT]
 > The MIT license covers the library code, not the models. [NLLB](https://huggingface.co/Xenova/nllb-200-distilled-600M) is CC BY-NC 4.0. Commercial use of [RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) requires a separate BRIA agreement. Neither is loaded by default. See [migration and model catalog](#migration-and-model-catalog).
@@ -37,6 +37,7 @@ Volver AI searches local collections, generates embeddings, detects languages, t
 - [Semantic search](#semantic-search)
 - [Language detection](#language-detection)
 - [Audio transcription](#audio-transcription)
+- [Image OCR](#image-ocr)
 - [Translator](#translator)
   - [Choose a model](#choose-a-model)
   - [Translate text](#translate-text)
@@ -44,6 +45,7 @@ Volver AI searches local collections, generates embeddings, detects languages, t
   - [Vue.js](#vuejs)
 - [Remove Background](#remove-background)
   - [Process an image](#process-an-image)
+  - [Process a batch](#process-a-batch)
   - [Canvas](#canvas)
   - [Vue.js](#vuejs-1)
 
@@ -211,7 +213,53 @@ async function transcribeFile(file: File, signal?: AbortSignal) {
 
 The spoken language is required. The demo accepts files up to 25 MiB and five minutes, or up to two minutes of microphone audio. `startMicrophone()` and `useMicrophone()` record locally without initializing Whisper. `useTranscription()` processes the clip only when requested. See the [audio guide](docs/contents/transcription.md) for recording, cancellation, local hosting and TXT, SRT or WebVTT export.
 
+## Image OCR
+
+In 0.4.0, `Ocr` reads printed Italian or English from a local PNG, JPEG or WebP. Choose the language explicitly. The first call loads the Tesseract WASM runtime and just that language (about 4.5 MB for Italian or 5.8 MB for English). No GPU or Transformers.js model is required.
+
+```typescript
+import { Ocr } from '@volverjs/ai'
+
+async function readLabel(file: File, signal: AbortSignal) {
+    const reader = new Ocr({ language: 'it' })
+    try {
+        const { output } = await reader.recognize(file, { layout: 'block', signal })
+        return output
+    }
+    finally {
+        reader.terminate()
+    }
+}
+```
+
+`output` includes the text, confidence score and word boxes in oriented image pixels. Use `rotation: 90`, `180` or `270` for clockwise correction. The [OCR guide](docs/contents/ocr.md) covers `useOcr`, cancellation, reviewing text and mirroring assets. See [Vision checks](test/VISION.md) for what was tested.
+
+Use `startCamera` or `useCamera` for a single photo without audio. `prepareDocument` crops and straightens a page from four corners, with optional grayscale contrast enhancement. These [capture and scan steps](docs/contents/ocr.md#capture-and-straighten-a-page) do not load recognition or translation models.
+
+After review, pass the corrected text and its source language to `translateOcr` with a separately selected `Translator`. It preserves line breaks, column gaps and common numeric identifiers. The playground offers Italian to English and English to Italian with independent approval and text exports. The Vue counterpart is `useOcrTranslator`. See [translating a reading](docs/contents/ocr.md#translate-reviewed-text) for provider choice, limits and examples.
+
 ## Translator
+
+### Translation glossaries
+
+In 0.4.0, Italian and English calendar labels are translated locally by default. For example, `Martedì 10:45` becomes `Tuesday 10:45`. Set `calendarGlossary: false` to leave them to the engine. Supply a direction-specific `glossary` to use your own terminology with native translation, Transformers.js, Vue and OCR.
+
+```typescript
+import { Translator } from '@volverjs/ai'
+
+const translator = new Translator({
+    model: 'Xenova/opus-mt-it-en',
+    from: 'it',
+    to: 'en',
+    glossary: { 'Codice articolo': 'Item code', 'Magazzino': 'Warehouse' },
+})
+
+const { output } = await translator.translate('Codice articolo AX-204')
+// Item code AX-204
+translator.terminate()
+```
+
+A fully covered request needs no model weights. Mixed input is split around the custom terms, so check the surrounding grammar. See [matching rules and limits](docs/contents/translator.md#configure-a-glossary).
 
 ### Provider selection
 
@@ -417,10 +465,10 @@ const {
 
 ## Remove Background
 
-`new RemoveBackground()` uses [MODNet](https://huggingface.co/Xenova/modnet) for human portraits. For pets, vehicles and other distinct foreground subjects, the playground uses `new RemoveBackground({ model: 'BritishWerewolf/U-2-Netp' })` (4.6 MB, WebAssembly). MODNet and [BRIA RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) support both WebGPU and WebAssembly. Check BRIA's license before selecting its model.
+`new RemoveBackground()` uses [MODNet](https://huggingface.co/Xenova/modnet) for human portraits. For pets, vehicles and other distinct foreground subjects, try `new RemoveBackground({ model: 'BritishWerewolf/U-2-Netp' })` (4.6 MB, WebAssembly). The playground lets you run each model separately and compare both cutouts with the original. MODNet and [BRIA RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) support both WebGPU and WebAssembly. Check BRIA's license before selecting its model.
 
 ### Process an image
-To remove the background from an image, use the `predict` method passing the image URL.
+Pass a `File`, `Blob` or image URL string to `predict`. File and Blob inputs require 0.4.0 or later.
 
 ```typescript
 import { RemoveBackground } from '@volverjs/ai'
@@ -443,6 +491,28 @@ const { output: resultImageBlob } = await removeBackground.predict(sourceImageUR
 })
 const resultImageURL = URL.createObjectURL(resultImageBlob)
 ```
+
+Revoke the preview URL when finished. Use PNG or WebP to preserve transparency.
+
+### Process a batch
+
+In 0.4.0 or later, pass an iterable of images to `predictBatch`. Each iteration yields the zero-based `index` and the usual prediction result. Await your storage or review step inside the loop to avoid retaining every output in memory.
+
+```typescript
+async function cutouts(files: FileList, save: (index: number, png: Blob) => Promise<void>, signal: AbortSignal) {
+    const remover = new RemoveBackground({ model: 'BritishWerewolf/U-2-Netp' })
+    try {
+        for await (const { index, output } of remover.predictBatch(files, { signal })) {
+            await save(index, output)
+        }
+    }
+    finally {
+        remover.terminate()
+    }
+}
+```
+
+A batch never paints a canvas. It stops at the first error, on abort or when you leave the loop. Each worker now decodes one image at a time, including concurrent `predict` calls. Inputs are limited to 25 MiB, 16,777,216 pixels and 8,192 pixels per side. See [image limits and Vue batch use](docs/contents/remove-background.md#process-a-batch) and [Vision checks](test/VISION.md).
 
 ### Canvas
 
@@ -611,7 +681,7 @@ const remover = new RemoveBackground({
 
 ### Self-hosted assets
 
-Both classes and composables accept the two optional asset roots above. Set **both** to avoid external model and ONNX Runtime requests. Use trusted HTTP(S) directories without credentials, queries or fragments. The runtime directory serves executable JavaScript. Never take it from user input. Configure CORS when serving assets across origins. Relative image URLs resolve against the page base URL. Remote input image URLs still cause a fetch. For completely local inputs, pass a `File` to the Vue composable or a blob URL to the core.
+Both classes and composables accept the two optional asset roots above. Set **both** to avoid external model and ONNX Runtime requests. Use trusted HTTP(S) directories without credentials, queries or fragments. The runtime directory serves executable JavaScript. Never take it from user input. Configure CORS when serving assets across origins. Relative image URLs resolve against the page base URL. Remote input image URLs still cause a fetch. For local inputs, pass a `File` or `Blob` to either API, or pass your own blob URL. Allow `blob:` in the worker's `connect-src` policy.
 
 - Mirror the Hugging Face repository layout under `modelBaseUrl/<model-id>/resolve/<revision>/`. For example, `models/Xenova/modnet/resolve/fa2fa546052fba4c08921230a26cc69a333fca12/`. Keep `config.json` and the model-specific JSON files. For MODNet and U²-Netp include `preprocessor_config.json` and `onnx/model.onnx`. For MiniLM include `tokenizer.json`, `tokenizer_config.json`, `special_tokens_map.json` and `onnx/model_quantized.onnx`. For OPUS include `tokenizer.json`, `tokenizer_config.json`, `generation_config.json`, `onnx/encoder_model_quantized.onnx` and `onnx/decoder_model_merged_quantized.onnx`.
 - Under `wasmBaseUrl`, serve `ort-wasm-simd-threaded.asyncify.mjs` and `ort-wasm-simd-threaded.asyncify.wasm` from the exact `onnxruntime-web` version in the lockfile. Include the same pair without `.asyncify` for older Safari. Serve `.wasm` as `application/wasm`, `.mjs` as JavaScript and support byte ranges on weights.
@@ -654,15 +724,29 @@ See [GitHub Releases](https://github.com/volverjs/ai/releases) for published ver
 
 ### 0.4.0: Vision
 
-- [ ] Evaluate commercially usable background removal models against difficult edges and transparent outputs. Keep explicit canvas ownership and bound memory across batches.
-- [ ] Promote captioning and OCR from experiments only after checking model terms, memory, accuracy and review workflows. Keep each download optional and independent of background removal.
+- [x] [Evaluate MODNet and U²-Netp](test/VISION.md) on difficult edges, partial alpha and the four sample photos. Offer separate downloads and compare cutouts in the playground.
+- [x] Stream batch results in TypeScript and Vue, serialize image processing per worker and keep the preview canvas independent.
+- [x] Check the comparison and batch flow in desktop Chromium with both real models and narrow viewports.
+- [x] Add [local OCR](docs/contents/ocr.md) for printed Italian and English, manual rotation, word boxes and reviewed TXT exports. Check the packed worker with both language files.
+- [x] Translate reviewed OCR text with optional source detection, explicit native or OPUS selection, side-by-side editing and separate TXT exports.
+- [x] Check [OCR, detection, translation and both cutout models on a physical Galaxy S10](test/VISION.md#physical-galaxy-s10-2026-12-21), including cancellation and sampled renderer memory.
+- [x] Add one-shot camera capture, four-corner page correction and optional contrast enhancement. Reuse one OPUS session across consecutive documents with [bounded idle time](test/VISION.md#camera-and-opus-follow-up-2026-12-21).
+- [x] Verify [physical rear camera capture, OPUS reuse, idle release and renderer memory on the Galaxy S10](test/VISION.md#galaxy-s10-camera-and-opus-reuse-2026-12-21).
+- [x] Run a [guided paper scan on the Galaxy S10](test/VISION.md#guided-paper-scan-on-galaxy-s10-2026-12-21) with manual corner placement, OCR review and OPUS translation.
+- [x] Check [handle alignment, the 3× magnifier and long presses on the Galaxy S10](test/VISION.md#galaxy-s10-magnifier-check-2026-12-21). The repeat scan matched the full normalized A4 reference.
+- [x] Add configurable [translation glossaries](docs/contents/translator.md#configure-a-glossary) and verify Italian and English weekday labels against the reference sheet.
+- [x] [Check 12 synthetic documents and monitor desktop renderer memory](test/VISION.md#desktop-batches-and-memory-2026-12-21) across 144 results, cancellation, retry and worker release.
+- [x] [Verify the glossary, scan replacement and 144 batch results on a physical Galaxy S10](test/VISION.md#galaxy-s10-release-checks-2026-12-22), including renderer memory after cancellation and termination.
+- [ ] Measure OCR accuracy on a representative set of photographed documents.
+- [ ] Keep captioning experimental until accuracy, device memory and review workflows have been checked. Keep each download optional and independent of background removal.
 
 ## Claude Code skill
 
-The [volverjs-ai skill](skills/volverjs-ai/README.md) covers providers, worker lifecycles, local search, portable indexes and Vue integrations. Install it with `npx skills add volverjs/ai --skill volverjs-ai`. It does not install any models or libraries.
+The [volverjs-ai skill](skills/volverjs-ai/README.md) covers language detection, translation and glossaries, speech, camera capture, OCR, batch cutouts, local search, portable indexes and Vue integrations. Install it with `npx skills add volverjs/ai --skill volverjs-ai`. It does not install any models or libraries.
 
 ## Documentation
 To learn more about `@volverjs/ai`, check [its documentation](https://volverjs.github.io/ai).
 
 ## License
-[MIT](http://opensource.org/licenses/MIT)
+
+The library is [MIT licensed](LICENSE). See [third-party credits and licenses](CREDITS.md) for bundled components. Downloaded models have their own terms.

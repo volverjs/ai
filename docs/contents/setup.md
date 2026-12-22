@@ -46,6 +46,8 @@ Pass `model` to `Translator` and `useTranslator` when using Transformers.js. `Xe
 
 `models` and `modelInfo(id)` expose revisions, licenses, weight sizes in bytes, tensor formats and supported devices. `getInferenceCapabilities(id)` checks whether a supported adapter is available before loading weights. Use the `modelBaseUrl` and `wasmBaseUrl` options to host model files and ONNX Runtime yourself. See the [catalog and mirror layout](https://github.com/volverjs/ai#migration-and-model-catalog) for exact paths.
 
+[Image OCR](./#/ocr) runs Tesseract in its own worker, independent of Transformers.js. Set `assetBaseUrl` to serve the OCR runtime and language files from a trusted directory. The first call to `init()` or `recognize()` loads only the runtime and selected language.
+
 ### Model initialization
 
 For Transformers.js, the first call to `init()`, `translate()`, `predict()`, `embed()` or `transcribe()` loads the model from the browser cache or [Hugging Face Hub](https://huggingface.co/docs/hub/index). Check the model license and ask before starting a large download. Concurrent calls on one instance share initialization.

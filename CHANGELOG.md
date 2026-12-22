@@ -84,3 +84,30 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - The search button now aligns with the form controls. Product variants have distinct descriptions and their labels wrap on narrow screens.
+
+## 0.4.0 - 2026-12-22
+
+### Added
+
+- Read printed Italian or English from a local PNG, JPEG or WebP. Rotate the page, inspect word boxes and confidence scores, then correct and export the text.
+- Take a single photo without audio. Straighten the page using four corners and a magnifier, with optional grayscale contrast enhancement.
+- Translate reviewed OCR text while preserving line breaks, column gaps and common product codes. Correcting a draft keeps the translation direction and glossary. Approve and export the original and translation separately.
+- Supply a translation glossary for an application or a single request, including terms such as `Cod. articolo` and `Ricerca & sviluppo`. Italian and English calendar labels such as `Martedì 10:45` are translated locally by default. Set `calendarGlossary: false` to opt out.
+- Remove backgrounds from files and blobs, process batches one image at a time and compare MODNet and U²-Netp in the playground. Batch results never overwrite a preview canvas.
+
+### Changed
+
+- Background removal processes requests sequentially per worker. Images are limited to 25 MiB, 16,777,216 pixels and 8,192 pixels per side. Crop extreme aspect ratios before processing.
+- The OCR playground can reuse one OPUS model for the same translation direction. Release it manually or let it close after 60 seconds of inactivity.
+
+### Fixed
+
+- Background removal preserves partial transparency and excludes model padding when scaling the foreground mask.
+- Cancelled image requests and stale translation updates no longer affect newer work when an application reuses its request options.
+- Cancelling a translation can interrupt a running Transformers.js decoder between steps, so a newer request need not wait for the full discarded translation.
+- Vue waits for a conditional preview canvas to mount. The i18n playground can retry a failed worker without discarding approved edits.
+- Embedding and language detection report worker failures even when an underlying error contains data that cannot be sent between threads.
+- NLLB accepts general Norwegian and Pashto language tags. Whisper accepts Norwegian Bokmål tags such as `nb-NO`.
+- Transcribing a recording made in the same session respects its duration limit even if the browser stops late. Imported audio still has a strict five-minute limit.
+- SRT exports keep ampersands readable in players that display HTML entities literally.
+- The npm package now includes the project license and third-party credits, including the ONNX Runtime license.
