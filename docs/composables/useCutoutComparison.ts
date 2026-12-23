@@ -8,9 +8,13 @@ export const cutoutModels = [
 ] as const
 
 type Model = typeof cutoutModels[number]
+type Cutouts = Partial<Record<Model['id'], string>>
 
 export const useCutoutComparison = (source: Ref<string | undefined>) => {
-    const results = ref<Partial<Record<Model['id'], string>>>({})
+    const refineEdges = ref(false)
+    const standard = ref<Cutouts>({})
+    const refined = ref<Cutouts>({})
+    const results = computed(() => refineEdges.value ? refined.value : standard.value)
     const selected = shallowRef<Model>()
     const showOriginal = ref(true)
     const resultUrl = computed(() => selected.value && results.value[selected.value.id])
@@ -28,15 +32,22 @@ export const useCutoutComparison = (source: Ref<string | undefined>) => {
     }
     const reset = () => {
         stop()
-        for (const url of Object.values(results.value)) {
-            URL.revokeObjectURL(url)
+        for (const cache of [standard, refined]) {
+            for (const url of Object.values(cache.value)) {
+                URL.revokeObjectURL(url)
+            }
+            cache.value = {}
         }
-        results.value = {}
         selected.value = undefined
         showOriginal.value = true
         error.value = ''
     }
     watch(source, reset, { flush: 'sync' })
+    watch(refineEdges, () => {
+        stop()
+        error.value = ''
+        showOriginal.value = !resultUrl.value
+    }, { flush: 'sync' })
     let disposed = false
     onScopeDispose(() => {
         disposed = true
@@ -57,6 +68,7 @@ export const useCutoutComparison = (source: Ref<string | undefined>) => {
                 loading.value = choice
                 const { output } = await job.predict(url, {
                     render: false,
+                    refineEdges: refineEdges.value,
                     onProgress: (event) => {
                         if (job === worker && event.file === 'onnx/model.onnx' && Number.isFinite(event.progress)) {
                             percent.value = Math.round(event.progress)
@@ -84,5 +96,5 @@ export const useCutoutComparison = (source: Ref<string | undefined>) => {
         showOriginal.value = false
     }
     const choices = cutoutModels.map(model => ({ ...model, size: (models[model.id].weightsBytes / 1e6).toFixed(1) }))
-    return { choices, choose, stop, loading, percent, error, preview, resultUrl, results, selected, showOriginal }
+    return { choices, choose, stop, loading, percent, error, preview, resultUrl, results, selected, showOriginal, refineEdges }
 }

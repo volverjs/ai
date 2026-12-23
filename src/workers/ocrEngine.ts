@@ -49,8 +49,12 @@ export const loadOcr = async ({ language, assetBaseUrl }: OcrOptions): Promise<E
     const compressed = await loadAsset(ocrAssets[language], root)
     const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'))
     const trained = new Uint8Array(await new Response(stream).arrayBuffer())
+    return createOcr(language, new Uint8Array(binary), trained)
+}
+
+export async function createOcr(language: OcrOptions['language'], wasmBinary: Uint8Array, trained: Uint8Array): Promise<Engine> {
     // Tesseract diagnostics can include recognized text. Never send them to the console.
-    const module = await createCore({ wasmBinary: new Uint8Array(binary), print: () => {}, printErr: () => {} })
+    const module = await createCore({ wasmBinary, print: () => {}, printErr: () => {} })
     const code = language === 'it' ? 'ita' : 'eng'
     const path = `${code}.traineddata`
     module.FS.writeFile(path, trained)
@@ -91,7 +95,7 @@ export const ocrWords = (tsv: string, imageWidth: number, imageHeight: number) =
 
 const modes = { auto: 3, block: 6, line: 7 } as const
 
-export const readText = ({ api, module, language }: Engine, { data, width, height }: ImageData, layout: OcrLayout): Omit<OcrResult, 'rotation'> => {
+export const readText = ({ api, module, language }: Engine, { data, width, height }: Pick<ImageData, 'data' | 'width' | 'height'>, layout: OcrLayout): Omit<OcrResult, 'rotation'> => {
     const pointer = module._malloc(width * height)
     if (!pointer) {
         throw new Error('Not enough memory to read this image')

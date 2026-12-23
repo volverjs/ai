@@ -1,4 +1,4 @@
-import type { SearchId } from './SemanticSearch'
+import type { SearchId } from './SemanticSearch.js'
 
 // Uppercasing expands sharp s and unifies both forms of sigma. Dotless i is a distinct letter.
 const foldCase = (text: string) => text.toLowerCase().replace(/[^ı]+/gu, part => part.toUpperCase())

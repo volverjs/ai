@@ -1,4 +1,4 @@
-import type { WorkerProgressEvent } from './worker'
+import type { WorkerProgressEvent } from './worker.js'
 
 export type OcrLanguage = 'it' | 'en'
 export type OcrLayout = 'auto' | 'block' | 'line'

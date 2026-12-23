@@ -34,6 +34,10 @@
             "types": "./dist/index.d.ts",
             "import": "./dist/index.js"
         },
+        "./node": {
+            "types": "./dist/node/index.d.ts",
+            "node": "./dist/node/index.js"
+        },
         "./src/*": "./src/*",
         "./dist/*": "./dist/*",
         "./vue": {
@@ -46,11 +50,14 @@
     "types": "./dist/index.d.ts",
     "typesVersions": {
         "*": {
-            "*": [
-                "dist/index.d.ts"
+            "node": [
+                "dist/node/index.d.ts"
             ],
             "vue": [
                 "dist/vue/index.d.ts"
+            ],
+            "*": [
+                "dist/index.d.ts"
             ]
         }
     },
@@ -71,11 +78,15 @@
         "type-check": "tsc --noEmit && vue-tsc --noEmit",
         "dev": "vite build --watch",
         "dev:docs": "vite --config vite.config.docs.ts",
-        "build": "vite build && tsc -p tsconfig.vue-tsc.json",
+        "build": "vite build && vite build --config vite.config.node.ts && tsc -p tsconfig.vue-tsc.json",
         "build:docs": "vite build --config vite.config.docs.ts",
         "preview:docs": "vite preview --config vite.config.docs.ts",
         "test": "pnpm run test-vitest && node test/onnx.mjs",
         "test:package": "node test/package.mjs && node test/precompile.mjs",
+        "test:node": "node test/package.mjs --node",
+        "test:node-search": "node test/package.mjs --node-search",
+        "test:node-language": "node test/package.mjs --node-language",
+        "test:node-media": "node test/package.mjs --node-media",
         "test:browser": "node test/package.mjs --browser",
         "bench:search": "node test/benchmark-search.mjs",
         "bench:vision": "node --experimental-strip-types test/benchmark-vision.mjs",
@@ -85,9 +96,13 @@
         "credits": "npx @opengovsg/credits-generator"
     },
     "peerDependencies": {
+        "@huggingface/transformers": "4.3.2",
+        "sharp": "^0.35.6",
         "vue": "^3.5.0"
     },
     "peerDependenciesMeta": {
+        "@huggingface/transformers": { "optional": true },
+        "sharp": { "optional": true },
         "vue": { "optional": true }
     },
     "devDependencies": {
@@ -115,6 +130,7 @@
         "papaparse": "5.7.2",
         "prismjs": "^1.30.0",
         "sass-embedded": "^1.109.0",
+        "sharp": "0.35.6",
         "stylelint": "^18.2.0",
         "stylelint-config-recommended-vue": "^2.0.0",
         "stylelint-config-standard-scss": "^18.0.0",

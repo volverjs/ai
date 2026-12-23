@@ -1,5 +1,5 @@
-import type { EmbeddingOptions } from '../models'
-import type { WorkerProgressEvent } from './worker'
+import type { EmbeddingOptions } from '../models.js'
+import type { WorkerProgressEvent } from './worker.js'
 
 export const MAX_EMBEDDING_BATCH_SIZE = 16
 

@@ -59,6 +59,9 @@ export class RemoveBackground extends WorkerProxy<RemoveBackgroundResult> {
     public async predict(source: RemoveBackgroundSource, options: RemoveBackgroundRequest = {}) {
         const config = { ...options }
         config.signal?.throwIfAborted()
+        if (config.refineEdges !== undefined && typeof config.refineEdges !== 'boolean') {
+            throw new TypeError('refineEdges must be a boolean')
+        }
         if (typeof source !== 'string' && (!source.size || source.size > MAX_IMAGE_BYTES)) {
             throw new RangeError('Choose a non-empty image of at most 25 MiB')
         }
@@ -77,7 +80,7 @@ export class RemoveBackground extends WorkerProxy<RemoveBackgroundResult> {
                     action: RemoveBackgroundAction.Predict,
                     url,
                     render,
-                    config: { type: config.type, quality: config.quality },
+                    config: { type: config.type, quality: config.quality, refineEdges: config.refineEdges },
                     key,
                 } satisfies RemoveBackgroundInputEvent)
             }, config)
@@ -96,7 +99,7 @@ export class RemoveBackground extends WorkerProxy<RemoveBackgroundResult> {
     }
 
     public async* predictBatch(sources: Iterable<RemoveBackgroundSource>, options: RemoveBackgroundBatchOptions = {}) {
-        const { type, quality, onProgress } = options
+        const { type, quality, refineEdges, onProgress } = options
         const signal = this.lifetimeSignal(options.signal)
         signal.throwIfAborted()
         if (typeof sources === 'string') {
@@ -104,7 +107,7 @@ export class RemoveBackground extends WorkerProxy<RemoveBackgroundResult> {
         }
         let index = 0
         for (const source of sources) {
-            const result = await this.predict(source, { type, quality, onProgress, signal, render: false })
+            const result = await this.predict(source, { type, quality, refineEdges, onProgress, signal, render: false })
             signal.throwIfAborted()
             yield { index, ...result }
             // Do not advance a lazy source after cancellation between results.

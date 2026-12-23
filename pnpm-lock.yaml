@@ -85,6 +85,9 @@ importers:
       sass-embedded:
         specifier: ^1.109.0
         version: 1.109.0
+      sharp:
+        specifier: 0.35.6
+        version: 0.35.6(@types/node@24.19.5)
       stylelint:
         specifier: ^18.2.0
         version: 18.2.0

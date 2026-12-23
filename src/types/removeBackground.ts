@@ -9,6 +9,8 @@ export type RemoveBackgroundSource = string | Blob
 export type RemoveBackgroundEncoding = {
     type?: 'image/jpeg' | 'image/png' | 'image/webp'
     quality?: number
+    /** Refine hard contours at source resolution. Off by default for soft or translucent subjects. */
+    refineEdges?: boolean
 }
 
 export enum RemoveBackgroundAction {

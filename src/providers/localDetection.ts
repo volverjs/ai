@@ -1,4 +1,4 @@
-import type { LanguagePrediction } from '../LanguageDetector'
+import type { LanguagePrediction } from '../types/translation.js'
 import { eld } from 'eld/extrasmall'
 
 export const detectLocally = (text: string): LanguagePrediction[] => {

@@ -96,6 +96,14 @@ export type ImageOptions = RuntimeOptions & { model?: ImageModel }
 
 export const modelInfo = (id: string) => Object.hasOwn(models, id) ? models[id as ModelId] : undefined
 
+export const vectorSpace = (model: EmbeddingModel) => {
+    const { revision, dtype, pooling, normalize, dimensions } = models[model]
+    return [model, revision, dtype, pooling, normalize, dimensions]
+}
+
+/** Portable identity for encoders using the exact catalog assets and pooling. */
+export const embeddingIdentity = (model: EmbeddingModel) => JSON.stringify(vectorSpace(model))
+
 export const runtimeOptions = (options: RuntimeOptions) => ({
     device: options.device,
     modelBaseUrl: options.modelBaseUrl,

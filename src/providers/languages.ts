@@ -1,4 +1,6 @@
-import type { TranslationPair } from '../types'
+import type { TranslationPair } from '../types/translation.js'
+
+export const detectionSample = (text: string) => text.trimStart().slice(0, 1000)
 
 export const defaultModel = 'Xenova/nllb-200-distilled-600M'
 
