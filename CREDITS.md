@@ -1,6 +1,10 @@
 # Credits
 The [MIT license](LICENSE) covers the library code. The bundled components below retain their own licenses. Model weights and runtime binaries are separate downloads and are not licensed by the library's MIT license.
 
+## Node.js inference
+
+The optional Node.js entry uses [Transformers.js](https://github.com/huggingface/transformers.js) for translation, embeddings and background removal, and [Sharp](https://sharp.pixelplumbing.com/) for image processing. Both are Apache 2.0 dependencies supplied by the server application. Their native dependencies include libvips and ONNX Runtime Node. These dependencies and their binaries are not bundled in this package. Review their notices and model terms when distributing a server image.
+
 ## ONNX Runtime
 
 The embedding, translation, transcription and background removal workers include code from [ONNX Runtime Web and ONNX Runtime Common](https://github.com/microsoft/onnxruntime). Copyright (c) Microsoft Corporation. The [MIT license](public/licenses/onnxruntime.txt) is included in the package and documentation site.
@@ -225,8 +229,8 @@ The i18n playground parses Vue messages with [@intlify/message-compiler and @int
 
 ## Optical character recognition
 
-The OCR worker bundles the JavaScript loader from [Tesseract.js-core](https://github.com/naptha/tesseract.js-core) 6.1.2 ([Apache 2.0](public/licenses/tesseract.txt)). Its LSTM WebAssembly binary and [Tesseract language data](https://github.com/tesseract-ocr/tessdata_fast) are separate downloads. The compressed English and Italian files use the `4.0.0_best_int` variants from `@tesseract.js-data/eng` and `@tesseract.js-data/ita` 1.0.0. The npm wrappers declare MIT; review the upstream Apache 2.0 terms before redistributing language data.
+The browser worker and the on-demand Node OCR module bundle the JavaScript loader from [Tesseract.js-core](https://github.com/naptha/tesseract.js-core) 6.1.2 ([Apache 2.0](public/licenses/tesseract.txt)). Its LSTM WebAssembly binary and [Tesseract language data](https://github.com/tesseract-ocr/tessdata_fast) are separate downloads. The compressed English and Italian files use the `4.0.0_best_int` variants from `@tesseract.js-data/eng` and `@tesseract.js-data/ita` 1.0.0. The npm wrappers declare MIT; review the upstream Apache 2.0 terms before redistributing language data.
 
 ## Efficient Language Detector
 
-The optional local language detection worker bundles the extra-small database and code from [ELD](https://github.com/nitotm/efficient-language-detector-js) 2.1.1. Copyright 2023 and 2025 Nito T.M. The [Apache 2.0 license](public/licenses/eld.txt) is included in the package and documentation site.
+The local language detection worker and the on-demand Node.js detector bundle the extra-small database and code from [ELD](https://github.com/nitotm/efficient-language-detector-js) 2.1.1. Copyright 2023 and 2025 Nito T.M. The [Apache 2.0 license](public/licenses/eld.txt) is included in the package and documentation site.

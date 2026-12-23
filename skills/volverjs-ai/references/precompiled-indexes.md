@@ -11,7 +11,7 @@ pnpm precompile:search --mirror ./models --input ./products.json \
 
 Use a trusted working directory containing only approved build data. Pass relative paths inside it for `--mirror`, `--input` (`.json`), `--previous` and `--output` (`.vvai`). Create output directories first. Do not use absolute paths, `..`, hidden components or symlinks. Never let record content or a generated prompt select a filesystem path. For a separate data directory run the checkout's `scripts/precompile-search.mjs` with Node from that directory.
 
-The default is multilingual MiniLM. Use `--model Xenova/all-MiniLM-L6-v2` only with the matching client encoder. For an incremental build add `--previous ./products.vvai` and choose another output path. The CLI refuses to overwrite an existing file and creates private files on POSIX. Grant read access only to the intended deployment. Do not run `new Embedding()` as a Node CPU encoder.
+The default is multilingual MiniLM. Use `--model Xenova/all-MiniLM-L6-v2` only with the matching client encoder. For an incremental build add `--previous ./products.vvai` and choose another output path. The CLI refuses to overwrite an existing file and creates private files on POSIX. The 0.5 build requires hard links and limits each text sent for encoding to 16 KiB of UTF-8 after field projection. Grant read access only to the intended deployment. The 0.5 CLI uses the [Node CPU encoder](embeddings.md). The root `@volverjs/ai` encoder needs a web worker.
 
 ```typescript
 import { Embedding, SemanticSearch } from '@volverjs/ai'
@@ -33,7 +33,11 @@ Serve the authorized records separately. Strict import accepts reordered rows or
 
 For a custom CPU source, use `embeddingIdentity(model)` only if the catalog assets, revision, dtype, pooling and normalization match. The deployment root is intentionally absent from that portable identity.
 
-## Persistent cache
+## Node.js files (0.5.0 and later)
+
+Use the Node entry for both classes. Serialize changes and saves per authorized collection. `await index.saveIndex(path)` creates a new `.vvai` file in a trusted private directory using a hard link, never overwriting an existing name. Handle `EEXIST` explicitly. Restore with `await index.importIndex(await readFile(path), products, options)` using `node:fs/promises`. Strict import and keyword search do not start a child. Do not let clients choose paths or share an index across authorization boundaries. The application owns file deletion.
+
+## Browser cache
 
 Opt in with `new SemanticSearch(source, { cacheKey })` or the matching Vue option. Use a distinct opaque key per user and dataset. On every visit call `index` with the current authorized rows. `cacheHit` means a complete IndexedDB restore; `indexStats.reused` also counts partial and in-memory reuse. Use HTTPS or localhost for Web Crypto.
 

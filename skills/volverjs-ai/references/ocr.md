@@ -1,5 +1,11 @@
 # Camera, document preparation and OCR
 
+## Node.js (0.5.0 and later)
+
+Import `Ocr` from `@volverjs/ai/node` with `sharp@0.35.6` installed. Create `new Ocr({ language: 'it', modelPath: './models' })` for Italian or choose `en` for English. Supply the pinned WASM and selected compressed dictionary from `ocrAssets` under `modelPath/ocr/`. Use `recognize(bytes, { layout, rotation, signal })` with PNG, JPEG or WebP bytes only. Boxes refer to the image after EXIF and clockwise rotation. Review `output.text` before translating it. Never take a path from the client. Reuse the instance, handle `ERR_AI_BUSY`, and await `terminate()` at shutdown.
+
+## Browser and Vue
+
 Requires the 0.4 API. Keep file input available if camera access is denied. Capture, page correction, OCR and translation are independent choices. See the [OCR guide](https://volverjs.github.io/ai/#/ocr).
 
 1. On a user action, call `await startCamera(video, { signal })` with an unused muted inline video. Call `capture()` on a separate shutter action or `stop()` to discard. The session takes one JPEG without audio. Neither step starts inference.

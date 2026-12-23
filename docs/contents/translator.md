@@ -143,6 +143,70 @@ async function translateOnClick(text: string) {
 
 `languages.detector` exposes only `detect` for use as a translation source. Disposing the Vue scope cancels requests made through that handle. With `global: true`, matching provider and fallback settings share a session until the last scope releases it. If you need to review the language first, use `languages.detect(text)` and confirm the proposed pair before calling `translate`.
 
+### Run on a Node server
+
+Starting with 0.5.0, import server APIs from `@volverjs/ai/node`. Use Node 22.13+ in the 22 line or Node 24+. Use the browser entry for client applications. Sending client text to your own server is still a data transfer. Do not silently switch runtimes, log requests or expose model paths in responses.
+
+**Detection alone** needs no native peer, browser API or model directory. The first `detect()` or `init()` loads the bundled ELD database in the Node process. Detection scores at most 1,000 UTF-16 code units after leading whitespace. It returns up to three candidates across 60 languages, or `[]` for unreliable input. It cannot reliably identify every short label or multilingual document.
+
+```typescript
+import { LanguageDetector, resolveSourceLanguage } from '@volverjs/ai/node'
+
+const detector = new LanguageDetector()
+try {
+    const { output } = await detector.detect('Good morning, how are you?')
+    const source = resolveSourceLanguage(output)
+}
+finally {
+    await detector.terminate()
+}
+```
+
+`resolveSourceLanguage` throws a `RangeError` for a score below 0.70, a lead below 0.05 or an indeterminate source. Ask for a manual language instead of guessing. Scores are not probabilities. You can also pass the candidates to `resolveTranslationPair(output, { to, model })` to validate a proposed direction.
+
+**Translation** runs OPUS q8 on CPU in an isolated child process. Install the optional peer in the server application. The `skip` setting avoids extra GPU downloads on platforms with bundled CPU binaries. Keep the library and native packages external when bundling your server.
+
+```bash
+ONNXRUNTIME_NODE_INSTALL=skip pnpm add @huggingface/transformers@4.3.2
+```
+
+Choose one direction per instance. Node translation supports these two models, not the browser-native API, automatic provider fallback, NLLB or arbitrary checkpoints:
+
+| Direction | Model | Revision |
+| --- | --- | --- |
+| Italian to English | `Xenova/opus-mt-it-en` | [fd0b89b9c052adc1f2f64152f555aa17353728be](https://huggingface.co/Xenova/opus-mt-it-en/tree/fd0b89b9c052adc1f2f64152f555aa17353728be) |
+| English to Italian | `Xenova/opus-mt-en-it` | [075406e3c8c2c30634d4a1bd8f00c21d9e162011](https://huggingface.co/Xenova/opus-mt-en-it/tree/075406e3c8c2c30634d4a1bd8f00c21d9e162011) |
+
+Under `modelPath/<model>/resolve/<revision>/` copy `config.json`, `generation_config.json`, `tokenizer.json`, `tokenizer_config.json`, `onnx/encoder_model_quantized.onnx` and `onnx/decoder_model_merged_quantized.onnx` byte for byte. The runtime verifies all six SHA-256 digests and the combined weight size before loading. Missing or modified assets fail locally. Use a trusted, read-only mirror without symlinks. `modelPath` defaults to `./models`, resolved at construction. Never accept a model identifier, options object or file path from a request body.
+
+```typescript
+import { createGlossary, LanguageDetector, Translator } from '@volverjs/ai/node'
+
+const detector = new LanguageDetector()
+const translator = new Translator({
+    model: 'Xenova/opus-mt-en-it',
+    modelPath: './models',
+    glossary: createGlossary({ 'Item code': 'Codice articolo' }),
+    maxPending: 4,
+    timeoutMs: 120000
+})
+
+async function translateToItalian(text: string, signal: AbortSignal) {
+    const { output } = await translator.translate(text, { from: detector, to: 'it', signal })
+    return output
+}
+
+async function shutdown() {
+    await Promise.all([translator.terminate(), detector.terminate()])
+}
+```
+
+- **Direction:** omit `from` and `to` when the selected model's pair is already known. Explicit codes must match the model. An optional `from: detector` checks the source before inference, without changing models. The caller owns the detector.
+- **Glossaries:** the same application and calendar rules apply as in the browser. A request glossary replaces the instance dictionary; `{}` clears custom terms for that call. Set `calendarGlossary: false` to disable calendar terms. A fully covered request needs no model or native peer. `ready` describes the engine, not the glossary.
+- **Text:** limit requests to 4,096 UTF-8 bytes. After matching terms, Node uses `Intl.Segmenter` to split prose into sentences and preserves whitespace around them, including line breaks. Only distinct prose passages go to the model, at most 16 per call. Check abbreviations, context and terminology. This is not a document formatter or a redaction tool.
+- **Tokens:** each input passage must fit 512 tokens, including special tokens. The decoder also rejects output that reaches its limit, since OPUS can force an end token there. On `ERR_AI_TOKEN_LIMIT`, split into shorter passages. There is no partial result or streaming callback. Review generated text even when it fits.
+- **Load:** `init()` optionally warms the model. Reuse an instance per direction. `maxPending` (1 to 16, default 4) limits simultaneous requests including source detection. A full queue rejects with `ERR_AI_BUSY` before detection or glossary matching. All passages share one inference job and deadline. `timeoutMs` applies separately to startup and active inference, not time waiting in the queue. An active abort stops delivery immediately but holds its slot until the child replies. If an active job stops the process, unsent jobs receive `ERR_AI_NOT_STARTED`; retry explicitly.
+
 ### Translate text from an image
 
 The [Image OCR playground](./#/examples/ocr) lets you correct text before translating it. The OCR language is a dictionary choice, not a detection result. To check a source before selecting a target, pass predictions to `resolveSourceLanguage`. It returns a language tag or throws on uncertain or indeterminate readings. Confirm the direction before invoking `translateOcr` or `useOcrTranslator`. See the [OCR guide](./#/ocr) for examples and document limits.

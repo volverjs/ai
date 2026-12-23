@@ -5,7 +5,7 @@ description: >-
   inference to a Volver application: language detection, browser-native translation,
   Transformers.js fallback, glossaries, Whisper transcription, microphone capture,
   SRT or WebVTT subtitles, camera scans, Tesseract OCR, document translation,
-  batch background removal, MiniLM embeddings, keyword or hybrid search, VVAI
+  browser and Node.js batch background removal, MiniLM embeddings, keyword or hybrid search, VVAI
   snapshots, incremental indexes, or semantic VvCombobox product search.
   Covers Worker ownership, download consent, offline model mirrors and privacy.
   Do not use for unrelated cloud LLM APIs or ordinary selects without AI search.
@@ -27,7 +27,12 @@ API from the version string alone.
 - 0.4 adds OCR, document scans, camera capture, glossaries, file inputs to the
   core cutout API and `predictBatch`. Check exports before using newer methods.
   Do not silently change a consumer's dependency.
-- Import framework-independent classes from `@volverjs/ai` and Vue composables
+- 0.5 adds local language detection, Italian-English OPUS
+  translation, CPU cutouts, MiniLM embeddings, search, OCR and Whisper transcription
+  via `@volverjs/ai/node`.
+  Check `dist/node/index.d.ts` and the installed exports.
+  Do not import this entry in a client or silently send browser input to a server.
+- Import framework-independent browser classes from `@volverjs/ai` and Vue composables
   from `@volverjs/ai/vue`. Keep Vue and UI packages out of core consumers.
 
 ## Choose the smallest working path
@@ -56,11 +61,11 @@ actual data model, ID type and runtime constraints, not just the example fields.
    license constraints and an explicit action. Creating a worker is not the same
    as downloading weights. A cache miss or a fallback can cause a large download.
 3. Run browser workers in a client-only component or browser entry, not during
-   server rendering. The offline precompiler uses a separate Node CPU source.
-4. Check `modelInfo(id)` and the model's task, devices and revision. Use
-   `getInferenceCapabilities(id, device)` to check device support. Never assume
-   WebGPU works on every platform or for every model. Support a visible error path.
-5. For self-hosted Transformers.js, configure **both** `modelBaseUrl` and
+   server rendering. The offline precompiler shares the Node embedding runtime.
+4. Check `modelInfo(id)` and the model's task and revision. In the browser, use
+   `getInferenceCapabilities(id, device)` to check device support. In Node use
+   `device: 'cpu'` and a trusted `modelPath`. Support a visible error path.
+5. For self-hosted browser Transformers.js, configure **both** `modelBaseUrl` and
    `wasmBaseUrl`. Mirror the pinned model revision and matching ONNX runtime,
    including executable `.mjs` files. For Tesseract use `assetBaseUrl` instead.
    Use trusted roots, never a URL supplied by an end user.

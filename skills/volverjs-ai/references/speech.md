@@ -1,5 +1,11 @@
 # Speech and subtitles
 
+## Node.js (0.5.0 and later)
+
+Import `Transcription` and `formatTranscript` from `@volverjs/ai/node`. Use `new Transcription({ model: 'Xenova/whisper-tiny', modelPath: './models' })` with `@huggingface/transformers@4.3.2` and a trusted local mirror of the pinned q8 revision. `transcribe(input, { language, signal })` accepts normalized mono Float32 PCM at 16 kHz or RIFF/WAV bytes (PCM16 or float32, mono or stereo, 8 to 48 kHz). Both 25 MiB and 300 seconds apply. Convert compressed formats first. Reject client paths, bound uploads and do not log input or transcripts. Review timing and transcription, especially `incomplete` or `repetitionDetected` results and cues with `estimatedEnd: true`. On long recordings, the Node runtime can split at digital silence. Frequent gaps can increase inference time. Size `timeoutMs` for the whole clip and check speaker transitions. Reuse instances and await `terminate()` at shutdown.
+
+## Browser and Vue
+
 Requires the 0.3 API. Offer recording and transcription as separate user actions. Neither opening the view nor selecting a file should download weights. Whisper Tiny uses WebAssembly and about 44 MB on first load, plus the runtime. See the [transcription guide](https://volverjs.github.io/ai/#/transcription).
 
 ```typescript

@@ -159,6 +159,32 @@ async function onTranslate(approvedText: string) {
 
 The composable exposes `isLoading`, `progress`, `error`, `result`, `cancel()` and `reset()`. Starting a new translation supersedes the previous call. With `global: true`, matching `useOcrTranslator` scopes share one session but keep separate results. They never share the worker exposed by `useTranslator().translator`. This protects against accidental cross-component access, not untrusted scripts in the same page.
 
+### Run on a Node server
+
+Use `@volverjs/ai/node` from 0.5.0 or later. Install `sharp@0.35.6` in the ESM server application. The Tesseract.js-core 6.1.2 loader is bundled. No browser, `@huggingface/transformers`, system Tesseract or GPU is needed.
+
+Put `tesseract-core-lstm.wasm` and either `ita.traineddata.gz` or `eng.traineddata.gz` in `modelPath/ocr/`. Choose the exact files in the asset table below. The default root is `./models`, resolved at construction. The child checks the size and SHA-256 digest of each required file before initializing WebAssembly or decompressing the dictionary. Use a private, read-only mirror without symlinks. Missing or modified assets fail locally, never triggering a download.
+
+```typescript
+import { Ocr } from '@volverjs/ai/node'
+
+const reader = new Ocr({ language: 'it', modelPath: './models', maxPending: 2 })
+
+async function readPage(bytes: Uint8Array, signal: AbortSignal) {
+    const { output } = await reader.recognize(bytes, { layout: 'block', rotation: 0, signal })
+    return output
+}
+
+async function shutdown() {
+    await reader.terminate()
+}
+```
+
+- Pass `Buffer` or `Uint8Array` containing one PNG, JPEG or WebP image. No paths, URLs, PDF, SVG or animation. Apply the 25 MiB limit before buffering. Images are limited to 16,777,216 pixels and 8,192 per side.
+- Choose `it` or `en` at construction. `layout` accepts `auto`, `block` (default) or `line`. Sharp applies EXIF orientation, then the requested clockwise rotation (0, 90, 180 or 270 degrees). Transparent pixels are composited onto white. `width`, `height` and word boxes refer to this final orientation. A blank page returns empty text, no words and `confidence: null`.
+- Keep an instance per active language. `init()` is optional. Just like [Node background removal](./#/remove-background#run-on-a-node-server), requests share a bounded queue and one isolated child per instance. A caller can abort immediately, but synchronous recognition can keep its slot until completion or timeout. Set `timeoutMs` to suit your workload. Reject overload (`ERR_AI_BUSY`) instead of buffering more requests.
+- Sending a document to your server transfers its contents. Do not log images or results. Review the text and language before explicitly passing it to a [Node translator](./#/translator#run-on-a-node-server). The browser camera and document editor are separate from server OCR.
+
 ### Self-host the assets
 
 The worker bundles the JavaScript loader from [Tesseract.js-core](https://github.com/naptha/tesseract.js-core) 6.1.2 ([Apache 2.0](./licenses/tesseract.txt)). It fetches the WASM binary and one compressed language file from jsDelivr by default. First use needs about 4.5 MB for Italian or 5.8 MB for English, plus the worker. Files may come from the browser HTTP cache on later runs. No image, OCR output or user-supplied path is sent to the asset server.

@@ -30,6 +30,14 @@ Across four rounds per model (16 images each), no output pixel became more opaqu
 
 Process peak RSS after each four-image round, in KiB: U²-Netp `555344, 558016, 558016, 558016`; MODNet `494896, 494896, 494896, 494896`. This includes the harness, model verification, runtimes and fixtures. High-water marks cannot prove absence of leaks. The batch iterator limits outstanding work, not memory retained by the caller or the runtime.
 
+### Browser and Node edge refinement
+
+The 0.5 benchmark also reports `results[].refined` on the first pass, using the same model output and the original source alpha. The table above refers to the default path. Compare `edgeMae` and `alphaMae` for each subject, and check the alpha ceiling before and after refinement. Timing excludes refinement; process peak RSS includes it. A better score on a solid mug does not imply a better result on hair or thin spokes.
+
+The browser and Node worker share the same refinement code, but decoding, resizing and inference can differ. The browser worker yields with a timer so it can process cancellation. Test the default and refined variants with the same model on the same input. A native canvas can resample differently from a test adapter, so do not require byte equality across platforms.
+
+For an end-to-end check, run the installed Node consumer on original image bytes with `refineEdges` omitted, then enabled, then disabled. Inspect PNGs on dark, white and saturated backgrounds at native resolution. Check reflected highlights, thin gaps, shadows, color spill and the outer contour separately. A hand-drawn reference is approximate, not ground truth. Never commit input photos, reference masks or cutouts.
+
 ### Qualitative photo check
 
 The four Unsplash images already linked in the playground were processed locally at 1,024 pixels wide on CPU. The resulting alpha was composited against white and dark gray. Both models isolated the flower crown portrait. MODNet retained more of the dog's tail. On the car and motorcycle it removed parts of the vehicles. U²-Netp preserved the car and most of the motorcycle, but left some decking near the tires. These are observations without reference masks. Do not bundle the photos or generated cutouts.

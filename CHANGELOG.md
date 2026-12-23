@@ -111,3 +111,22 @@ All notable changes to this project will be documented in this file.
 - Transcribing a recording made in the same session respects its duration limit even if the browser stops late. Imported audio still has a strict five-minute limit.
 - SRT exports keep ampersands readable in players that display HTML entities literally.
 - The npm package now includes the project license and third-party credits, including the ONNX Runtime license.
+
+## 0.5.0 - 2026-12-23
+
+### Added
+
+- Remove backgrounds on a Node.js server with `@volverjs/ai/node`. Process PNG, JPEG or WebP bytes using local MODNet or U²-Netp weights and return a transparent PNG or WebP buffer. Browser and Vue applications do not need the native dependencies.
+- Reuse one CPU model across requests, cancel individual jobs and process batches one image at a time. Queue limits let servers reject excess work instead of accumulating uploads.
+- Node inference processes disable ONNX Runtime telemetry on Linux and macOS without changing the host application's environment.
+- Opt into sharper contours and reduced color fringing for opaque products and vehicles with `refineEdges: true` on individual images or batches in the browser, Vue and Node.js. Compare the original and refined cutouts in the playground.
+- Generate multilingual or English MiniLM embeddings and run semantic, keyword and hybrid searches on a Node.js server without sending text to an inference service.
+- Save a private search index to a new `.vvai` file and reuse it in Node.js or the browser. Incremental updates encode only new or changed records.
+- Detect 60 languages in Node.js with bundled ELD, without installing native packages or downloading a model.
+- Translate between Italian and English on a server with local OPUS models. Check the source language before inference, apply application and calendar glossaries, and reject overlong passages instead of silently truncating them.
+- Read Italian and English text from PNG, JPEG and WebP bytes in Node.js. Rotate the page and receive text, confidence scores and word boxes.
+- Transcribe WAV audio or mono PCM samples on a Node.js server with local Whisper Tiny. Long clips split at digital pauses while keeping the original timeline. The transcriber retries and flags unusually repetitive passages for review. Export the transcript as plain text, SRT or WebVTT.
+
+### Changed
+
+- The offline search builder now checks the pinned tokenizer, configuration and weights for both MiniLM models. Split long records before encoding: each projected text must fit in 16 KiB of UTF-8. Choose a private output directory on a filesystem that supports hard links.

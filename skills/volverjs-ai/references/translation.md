@@ -1,5 +1,13 @@
 # Language detection and translation
 
+## Node.js (0.5.0 and later)
+
+Import `LanguageDetector`, `Translator`, `createGlossary` and `resolveSourceLanguage` from `@volverjs/ai/node`. A Node detector uses bundled ELD on the first `detect` or explicit `init`, with no native peer. Treat `[]` or weak scores as uncertainty. The detector supports 60 languages, but translation only supports `Xenova/opus-mt-it-en` and `Xenova/opus-mt-en-it`. Select the model in trusted application configuration. Never take a path or model ID from a client.
+
+Install `@huggingface/transformers@4.3.2` for inference and supply the matching immutable local mirror. Reuse one `new Translator({ model, modelPath })` per direction. The model implies the pair; pass `{ from: detector }` to `translate` to verify it. Ask for the source on low confidence, do not switch models silently. Use short sentences, not whole documents. Preserve `ERR_AI_BUSY` as overload and `ERR_AI_TOKEN_LIMIT` as a request to split the text. No streaming, remote fallback or automatic download. Await `terminate()` on each owned instance at shutdown.
+
+## Browser and Vue
+
 From 0.3, `getLanguageDetectionCapabilities` probes support without receiving user text. Choose `new LanguageDetector({ provider: 'local' })` for bundled ELD, or `provider: 'native'` for the browser. Initialize the detector explicitly before `detect(text)`. Pass the result's `output` to `resolveTranslationPair` with the target and model. Ask for the language on uncertain or unsupported results. The translator can borrow an initialized detector as `from`; the caller still owns it. In Vue, create `const languages = useLanguageDetector({ provider: 'local' })` during setup. After consent, await `languages.init().promise` before borrowing `languages.detector` and keep its scope alive. See the [detection guide](https://volverjs.github.io/ai/#/translator).
 
 From 0.4, use `resolveSourceLanguage` to inspect a prediction before choosing the target. For terminology, pass `glossary: createGlossary({ 'Cod. articolo': 'Item code' })` for Italian to English. A request dictionary replaces the instance dictionary; `{}` clears custom terms for that call. `calendarGlossary: false` disables built-in calendar labels independently. Full matches require no weights, mixed prose can lose context, and a glossary is not a redaction tool. For Vue I18n, protect placeholders and plural branches and require approval before export. The i18n editor is a playground, not a package export.

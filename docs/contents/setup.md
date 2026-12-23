@@ -21,7 +21,11 @@ yarn add @volverjs/ai
 npm i -s @volverjs/ai
 ```
 
-Then you can import and instantiate the AI functionality you need.
+Starting with 0.5.0, use the separate `@volverjs/ai/node` entry for [translation and language detection](./#/translator#run-on-a-node-server), [embeddings and search](./#/semantic-search#run-on-a-node-server), [background removal](./#/remove-background#run-on-a-node-server), [OCR](./#/ocr#run-on-a-node-server) and [transcription](./#/transcription#run-on-a-node-server). Detection uses the bundled ELD database. The Node guides list the optional dependencies and local files for model inference. The browser and Vue entries do not require them.
+
+Node inference runs in local child processes. Each child sets `ORT_DISABLE_TELEMETRY=1` before loading ONNX Runtime, without changing your application's environment. This disables ONNX Runtime's POSIX telemetry provider. Windows ETW tracing is controlled separately by the operating system. For deployments requiring network isolation, restrict outbound traffic at the process or container level.
+
+For browser applications, import the functionality you need:
 
 ```typescript
 import { Translator } from '@volverjs/ai'
