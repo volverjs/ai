@@ -27,3 +27,35 @@ jobs:
             - run: pnpm test
             - run: pnpm build
             - run: pnpm test:package
+
+    windows-native:
+        permissions:
+            contents: read
+        runs-on: windows-latest
+        timeout-minutes: 15
+        strategy:
+            matrix:
+                node-version: [22, 24]
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+              with:
+                  persist-credentials: false
+            - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+            - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+              with:
+                  node-version: ${{ matrix.node-version }}
+                  cache: pnpm
+            - run: pnpm install --frozen-lockfile --ignore-scripts
+            - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+              with:
+                  name: package
+                  path: native-consumer
+            - name: Test the built tarball with Windows CPU bindings
+              shell: bash
+              working-directory: native-consumer
+              run: |
+                  set -euo pipefail
+                  printf '%s\n' '{"private":true,"type":"module"}' > package.json
+                  npm install --offline --ignore-scripts --no-audit --no-fund ./*.tgz
+                  cp ../test/native.mjs .
+                  node native.mjs

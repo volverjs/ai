@@ -108,6 +108,25 @@ it.each(['cancelled', 'superseded'])('serializes decoding and prevents a %s imag
     expect(canvases.map(canvas => canvas.width)).toEqual([0, 0])
 })
 
+it('refines the same pixels for the preview and the encoder without changing subsequent requests', async () => {
+    const remover = setup('BritishWerewolf/U-2-Netp')
+    const canvas = document.createElement('canvas')
+    const paint = vi.fn()
+    Object.defineProperty(canvas, 'transferControlToOffscreen', { value: () => ({ getContext: () => ({ putImageData: paint }) }) })
+    runtime.model.mockImplementation(async () => ({ mask: matte([250 / 255]) }))
+    // postMessage transfers the preview buffer, detaching the worker's copy after encoding.
+    const opacity: number[] = []
+    put.mockImplementation((pixels: ImageData) => opacity.push(pixels.data[3]))
+    await remover.predict('photo', { canvas, type: 'image/webp', quality: 0.9, refineEdges: true })
+    expect(encode).toHaveBeenCalledExactlyOnceWith({ type: 'image/webp', quality: 0.9 })
+    expect(paint.mock.calls[0][0].data[3]).toBe(255)
+    await remover.predict('photo')
+    source.data[3] = 128
+    await remover.predict('photo', { refineEdges: true })
+    expect(opacity).toEqual([255, 250, 125])
+    expect(runtime.loadModel).toHaveBeenCalledOnce()
+})
+
 it('keeps MODNet in NCHW layout on WebGPU', async () => {
     vi.stubGlobal('navigator', { gpu: { requestAdapter: async () => ({}) } })
     await setup().init()

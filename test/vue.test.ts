@@ -269,11 +269,13 @@ describe('latest request wins', () => {
         const init = a.init({ canvas })
         worker.emit(ready)
         await init.promise
-        const jobs = setup(() => ({ first: a.predict('one'), second: b.predict('two') }))
+        const jobs = setup(() => ({ first: a.predict('one', { refineEdges: true }), second: b.predict('two') }))
         await Promise.resolve()
         const [, first, second] = worker.messages
         expect(first.render).toBe(true)
+        expect(first.config.refineEdges).toBe(true)
         expect(second.render).toBe(false)
+        expect(second.config.refineEdges).toBeUndefined()
         jobs.stop()
     })
 
