@@ -1,4 +1,4 @@
-import type { Transcript } from './types/transcription'
+import type { Transcript } from './types/transcription.js'
 
 export type TranscriptFormat = 'txt' | 'srt' | 'vtt'
 

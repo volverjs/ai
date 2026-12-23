@@ -37,10 +37,30 @@ const checkPaths = async () => {
     const model = join(paths.mirror, multilingual, 'resolve', models[multilingual].revision)
     await mkdir(model, { recursive: true })
     await symlink(root, join(model, 'onnx'), 'junction')
-    await assert.rejects(searchEncoder(paths.mirror).init(), /Model assets/)
+    const source = searchEncoder(paths.mirror)
+    try {
+        await assert.rejects(source.init(), /Cannot load the local model/)
+    }
+    finally {
+        await source.terminate()
+    }
 }
 
 const checkReuse = async () => {
+    const sentinel = 'PRIVATE_CATALOG_ENTRY'
+    await writeFile(paths.input, `[{"id":1,"title":"${sentinel}"},invalid]`)
+    const malformed = run({ mirror: paths.mirror, input: paths.input, output: paths.output })
+    assert.notEqual(malformed.status, 0)
+    assert.match(malformed.stderr, /Invalid catalog JSON/)
+    assert(!malformed.stdout.includes(sentinel) && !malformed.stderr.includes(sentinel))
+    await assert.rejects(stat(paths.output), { code: 'ENOENT' })
+    const oversized = 'é'.repeat(8193)
+    await writeFile(paths.input, JSON.stringify([{ id: 1, title: oversized }]))
+    const invalid = run({ mirror: paths.mirror, input: paths.input, output: paths.output })
+    assert.notEqual(invalid.status, 0)
+    assert.match(invalid.stderr, /16384 UTF-8 bytes/)
+    assert(!invalid.stderr.includes(oversized))
+    await assert.rejects(stat(paths.output), { code: 'ENOENT' })
     const records = [{ id: '1', title: 'Lamp' }]
     const index = new SemanticSearch({
         indexIdentity: embeddingIdentity(multilingual),

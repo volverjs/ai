@@ -1,5 +1,57 @@
 # Release checks
 
+## 0.5.0: Node inference and detection
+
+Run `pnpm build` then `pnpm test:package` on Node 22 and 24. The offline consumer checks browser and Vue before linking native peers. It verifies that the Node entry loads without those peers, reports them missing on `init()`, type-checks with NodeNext without DOM types, and fails closed on a missing local mirror after linking the peers. Vitest uses a controlled child process to cover admission limits, aborts, ordering, timeouts, crashes, retry and shutdown.
+
+For actual CPU inference, provision the [two pinned model directories](../docs/contents/remove-background.md#run-on-a-node-server) and run `pnpm test:node /absolute/path/to/models`. This installs the tarball in a temporary consumer, links the local development copies of the optional peers and exercises PNG and WebP output, EXIF orientation, a partial alpha ceiling, malformed and multi-frame input, concurrent requests, cancellation, retry and batch order. No model is downloaded. Both models also run with `refineEdges: true` for PNG, rotated WebP and batch input. A subsequent unrefined prediction must reproduce the default PNG. `pnpm bench:vision /absolute/path/to/models` uses the same asset checks and reports [refined and default mask errors](VISION.md#reproduce-the-offline-benchmark) but times segmentation only, without refinement, IPC or encoding.
+
+For search, provision [both MiniLM revisions](../docs/contents/semantic-search.md#run-on-a-node-server) and run `pnpm test:node-search /absolute/path/to/models`. The installed consumer checks normalized vectors, overload, abort, cross-entry `.vvai` import, a missing mirror on a strict restore, keyword search, rejection of the wrong vector space and incremental changes. `node test/precompile.mjs` also checks the offline CLI path restrictions and exclusive publication. Use a private filesystem supporting hard links.
+
+For language support, install [both pinned OPUS directions](../docs/contents/translator.md#run-on-a-node-server) in a private local mirror. Run `pnpm test:node-language /absolute/path/to/models`. The offline package smoke test first exercises ELD, uncertainty and glossary-only translation with no peers. The model-backed check covers automatic and explicit source selection, sentence boundaries, whitespace, glossary matching, token limits, cancellation, overload and retry. Repeat with remote fetching disabled. Confirm that failed requests never return partial output or raw native errors.
+
+For media, provision the [OCR assets](../docs/contents/ocr.md#run-on-a-node-server) for both languages and [Whisper Tiny](../docs/contents/transcription.md#run-on-a-node-server) in a single model root. Run `pnpm test:node-media /absolute/path/to/models /path/to/it.wav /path/to/en.wav`. The test generates its own images. Use synthetic speech only, with the following fixtures or equivalent voices. On macOS, run these commands in a new private directory with the Alice and Samantha voices installed:
+
+```sh
+say -v Alice -r 150 -o it.aiff 'Buongiorno, il treno per Milano parte alle nove. Per favore controllate il numero del binario.'
+say -v Samantha -r 140 -o en.aiff 'Good morning, the train to London leaves at nine. Please check the platform number.'
+afconvert -f WAVE -d LEI16@16000 -c 1 it.aiff it.wav
+afconvert -f WAVE -d LEI16@16000 -c 1 en.aiff en.wav
+```
+
+The smoke test checks the first and last phrase, not word accuracy. Inspect the full transcript and timestamps. Also test a missing or corrupted model, a linked dictionary and a retry. Keep uploads, model files, recordings and generated subtitles out of the tarball.
+
+### Native release checks
+
+`test/native.mjs` runs a one-pixel Sharp PNG round trip, an offline ONNX CPU Identity graph through the runtime resolved by Transformers.js, ELD, a child-process startup failure against an empty mirror and an exclusive VVAI save/restore. `pnpm test:package` runs it after linking the native peers in the temporary consumer. The Windows x64 jobs in the reusable test workflow install the Linux build artifact in a clean subdirectory and resolve the peers from the locked checkout. These checks cover Node 22 and 24, not Windows ARM64 or accuracy with real weights. A static check of PE machine types alone is not a Windows runtime test.
+
+For Linux, use the official Node 24.15.0 Debian Bookworm slim image with `fontconfig`, `fonts-liberation` and `libgomp1`. Install Sharp 0.35.6 and Transformers.js 4.3.2 before the offline step. Run as a non-root user with the network disabled, a read-only root filesystem and model mounts, writable temporary storage, two CPUs and a 2 GiB memory limit. Copy the native, cutout, search, language and media consumer tests next to the installed package and pass the same model paths and fixture files as above. Distinguish emulated x64 from native ARM64. Do not mount credentials, the Docker socket or the development checkout.
+
+### Long speech checks on 2026-12-23
+
+On macOS ARM64 with Node 24.15.0, use [Google FLEURS](https://huggingface.co/datasets/google/fleurs/tree/70bb2e84b976b7e960aa89f1c648e09c59f894dd) (Conneau et al., CC BY 4.0), `it_it` and `en_us` development splits. Check archive hashes against the pinned revision. For each language, take the first reading of each distinct sentence ID in TSV order, skipping clips outside 3 to 20 seconds and those that would exceed five minutes with a quarter second of digital silence after each clip. Stop above 293 seconds, then pad with zeros to exactly 300 seconds. Keep the 16 kHz mono float samples. No reference text is passed to the recognizer. Use a longer deadline on a loaded host.
+
+Compare the concatenated normalized references (fourth TSV column) to the returned text using word-level Levenshtein distance. Normalize both with NFC and lowercase, then extract runs of letters, marks and digits. Count substitutions, insertions and deletions relative to reference word count. Numbers and written forms are not reconciled. The same recordings informed the fix, so these are regression samples, not independent accuracy estimates.
+
+| Five-minute fixture | Clips | Reference words | Word errors, dev.6 | Word errors, candidate | Timed cues, candidate |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Italian | 20 | 516 | 353 (68.4%) | 234 (45.3%) | 42 |
+| English | 32 | 643 | 538 (83.7%) | 213 (33.1%) | 44 |
+
+Also test minutes 1 through 6 of [LibriVox, Alice's Adventures in Wonderland, chapter 1](https://archive.org/details/alice_in_wonderland_librivox), `wonderland_ch_01.mp3`, converted to 16 kHz mono PCM16 before clipping. Unlike the two assembled fixtures, this is continuous human narration without inserted gaps. The candidate returned 115 non-overlapping cues, ending at 299.8 seconds. No aligned reference was used for this recording. All three recordings exported SRT and WebVTT with increasing timestamps. Review every transcript: the model still misrecognizes and omits words. The English compilation and the narration triggered repetition recovery; the Italian compilation did not. Frequent digital pauses and retries can increase CPU time.
+
+### Local checks on 2026-12-22
+
+The optional peers were linked from the checkout, not freshly installed for every platform. The initial Node build preserved all seven web workers. Browser refinement and the shared media engines change the background removal, OCR and transcription workers. Check that the other four worker assets still match the 0.4.0 release and no Node timer or native import appears in a browser build.
+
+On macOS ARM64 with Node 24.15.0, a worker-thread adapter ran the 0.4.0 web embedding worker with local ONNX WASM and the two pinned models. For each model, four short English records were encoded independently by WASM and CPU. Both sides imported and re-exported the other side's snapshot byte for byte with no re-encoding. The lowest paired cosine exceeded 0.99. First results agreed on four English queries with L6 and four Italian queries with multilingual L12 in both semantic and hybrid mode. The Italian shipping question ranked the wrong document first on both runtimes. This is an interoperability check, not a browser session or production accuracy estimate.
+
+The 100-record multilingual CPU fixture gave 18/20 hybrid Hit@1 and 19/20 Hit@3 with stable ranks across three rounds. The larger run was stopped under memory pressure. Do not compare timings from this check with the earlier benchmarks.
+
+A Node 24 loopback harness reused one instance per model with `maxPending: 2`. Six concurrent requests yielded two valid PNGs and four `ERR_AI_BUSY` responses mapped to HTTP 503 by the harness. A two-frame APNG, animated WebP, truncated JPEG and non-image input were rejected. A valid retry then succeeded. U²-Netp also processed a 4,096 by 4,096 solid PNG. This is a functional limit check, not a throughput or memory guarantee.
+
+With a separate temporary mirror, initialization failed for missing weights and for an equal-size corrupted model. Restoring the verified files allowed the same instance to start. A 16-bit PNG, grayscale PNG and CMYK JPEG produced 8-bit sRGB PNGs with alpha. Native inference has not been validated on Linux or Windows here.
+
 ## 0.4.0 candidate: Vision
 
 On 2026-12-22, [Chrome on a physical Galaxy S10](VISION.md#galaxy-s10-release-checks-2026-12-22) passed the glossary, synthetic track replacement, scan and sustained batch checks. The compiled OCR playground preserved both approved drafts and TXT links after a simulated decode failure and invalidated them after a valid replacement.
@@ -47,7 +99,7 @@ For browser checks, prepare a [local model mirror](../README.md#self-hosted-asse
 
 1. On a fresh origin, choose **Test interrupted loading first**. The fixture returns HTTP 503 for model requests, retries the same instance, then cancels one waiter while another completes the shared load. It verifies translation after the retry. Stop the fixture and start it again on a fresh port for timing.
 2. Choose **Test WASM** to translate a fixed sentence, cancel the next request on its first streaming update, translate again and remove the background of a generated 256 by 256 PNG. The test verifies output dimensions and the presence of transparency, not visual quality. Choose **Test GPU** on supported hardware and **Test native** in a compatible browser. The browser manages its own language pack. A first creation may require a user gesture and a download.
-3. Choose **Test concurrent canvas**. It cancels an image request after dispatch, then submits 256, 128 and 64 pixel squares concurrently. The worker processes one at a time. The last request is blob-only. All three blobs must keep their dimensions and the transferred canvas must end at 128 by 128. A subsequent two-image batch must preserve that canvas and never increase the input alpha.
+3. Choose **Test concurrent canvas**. It cancels an image request after dispatch, then submits 256, 128 and 64 pixel squares concurrently. The worker processes one at a time. The last request is blob-only. All three blobs must keep their dimensions and the transferred canvas must end at 128 by 128. The 128-pixel preview and the subsequent two-image batch use `refineEdges: true`. The batch must preserve that canvas and never increase the input alpha. In **Examples > Remove background**, run the same model with refinement off and on. Check the switch does not initiate inference, each mode restores its own preview and download name, and clearing removes all previews.
 4. Reload and repeat. To test missing model servers, run `await fetch('/offline')` in the fixture console, reload, repeat and restore with `await fetch('/online')`. Only model and runtime paths return 503. The app shell still comes from loopback. This is not a disconnected PWA test.
 5. Check server logs and browser network requests. The fixture's content policy restricts application fetches to the same origin and local data/blob URLs. No text or local image input belongs in HTTP requests. Native browser component downloads are outside the fixture's control.
 

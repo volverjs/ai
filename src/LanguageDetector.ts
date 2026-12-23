@@ -1,10 +1,11 @@
-import type { WorkerProgressEvent } from './types'
+import type { LanguagePrediction, WorkerProgressEvent } from './types'
+import { detectionSample } from './providers/languages'
 import { nativeAvailability, nativeBlocked, nativeProgress } from './providers/native'
 import { WorkerStatus } from './types'
 import { WorkerProxy } from './WorkerProxy'
 import LocalDetectorWorker from './workers/languageDetector?worker'
 
-export type LanguagePrediction = { detectedLanguage: string, confidence: number }
+export type { LanguagePrediction } from './types'
 export type LanguageDetectionSource = Pick<LanguageDetector, 'detect'>
 export type LanguageDetectionOptions = { provider?: 'native' | 'local' | 'auto', allowFallback?: boolean }
 export type LanguageDetectionCapabilities
@@ -142,7 +143,7 @@ export class LanguageDetector extends WorkerProxy<LanguagePrediction[]> {
         }
         if (this.provider === 'local') {
             // ELD scores only the first 1,000 UTF-16 code units. Do not copy the full document.
-            const sample = text.trimStart().slice(0, 1000)
+            const sample = detectionSample(text)
             return this.request(key => this.worker.postMessage({ action: 'detect', key, text: sample }), { signal })
         }
         const session = this.session

@@ -48,6 +48,7 @@ export const useRemoveBackground = (config: ImageOptions & { global?: boolean } 
         canvas,
         type,
         quality,
+        refineEdges,
         immediate = true,
     }: RemoveBackgroundEncoding & { canvas?: Canvas, immediate?: boolean } = {}) => {
         const { run, reset, ...operation } = useLatest<Blob | undefined>(undefined)
@@ -72,6 +73,7 @@ export const useRemoveBackground = (config: ImageOptions & { global?: boolean } 
                     render: !!target,
                     type,
                     quality,
+                    refineEdges,
                     signal: request,
                 })
                 return result.output

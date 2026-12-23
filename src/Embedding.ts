@@ -1,17 +1,11 @@
 import type { EmbeddingOptions } from './models'
 import type { EmbeddingInputEvent, EmbeddingRequest } from './types'
-import { modelInfo, models, runtimeOptions } from './models'
+import { embeddingIdentity, modelInfo, models, runtimeOptions, vectorSpace } from './models'
 import { MAX_EMBEDDING_BATCH_SIZE } from './types'
 import { WorkerProxy } from './WorkerProxy'
 import EmbeddingWorker from './workers/embedding?worker'
 
-const vectorSpace = (model: EmbeddingOptions['model']) => {
-    const { revision, dtype, pooling, normalize, dimensions } = models[model]
-    return [model, revision, dtype, pooling, normalize, dimensions]
-}
-
-/** Portable identity for build-time encoders using the exact catalog assets and pooling. */
-export const embeddingIdentity = (model: EmbeddingOptions['model']) => JSON.stringify(vectorSpace(model))
+export { embeddingIdentity } from './models'
 
 export class Embedding extends WorkerProxy<Float32Array[]> {
     private readonly options: EmbeddingOptions

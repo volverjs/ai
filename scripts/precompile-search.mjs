@@ -1,6 +1,6 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
-import { SemanticSearch } from '@volverjs/ai'
+import { SemanticSearch } from '@volverjs/ai/node'
 import { searchEncoder } from './searchEncoder.mjs'
 import { searchPaths } from './searchPaths.mjs'
 
@@ -20,7 +20,16 @@ if (!values.mirror || !values.input || !values.output || !id || !fields?.length)
     throw new Error('Usage: pnpm precompile:search --mirror <directory> --input <records.json> --output <index.vvai> --id <key> --field <field> [--field <field>] [--model <id>] [--previous <index.vvai>]')
 }
 const { input, output, previous, mirror } = await searchPaths(values)
-const items = JSON.parse(await readFile(input, 'utf8'))
+const parseCatalog = (json) => {
+    try {
+        return JSON.parse(json)
+    }
+    catch {
+        // Node's SyntaxError can include the source line and private record values.
+        throw new SyntaxError('Invalid catalog JSON')
+    }
+}
+const items = parseCatalog(await readFile(input, 'utf8'))
 if (!Array.isArray(items)) {
     throw new TypeError('Expected a JSON array of records')
 }
@@ -34,10 +43,9 @@ try {
     else {
         await index.index(items, { id, fields })
     }
-    const data = await index.exportIndex()
-    await writeFile(output, new Uint8Array(data), { flag: 'wx', mode: 0o600 })
-    console.log(JSON.stringify({ records: index.size, ...index.indexStats, bytes: data.byteLength, elapsedMs: performance.now() - start }))
+    const bytes = await index.saveIndex(output)
+    console.log(JSON.stringify({ records: index.size, ...index.indexStats, bytes, elapsedMs: performance.now() - start }))
 }
 finally {
-    await source.dispose()
+    await source.terminate()
 }

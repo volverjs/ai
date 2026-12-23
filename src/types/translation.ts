@@ -1,5 +1,6 @@
-import type { RuntimeOptions } from '../models'
+import type { RuntimeOptions } from '../models.js'
 
+export type LanguagePrediction = { detectedLanguage: string, confidence: number }
 export type TranslationPair = { from: string, to: string }
 export type TranslationEngine = 'native' | 'transformers'
 export type TranslationGlossary = Readonly<Record<string, string>>

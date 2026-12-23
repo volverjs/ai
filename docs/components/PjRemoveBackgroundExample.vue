@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { VvButton, VvIcon, VvProgress } from '@volverjs/ui-vue/components'
+import { VvButton, VvCheckbox, VvIcon, VvProgress } from '@volverjs/ui-vue/components'
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useCutoutComparison } from '@/composables/useCutoutComparison'
 import { MAX_IMAGE_BYTES } from '~/types'
@@ -16,12 +16,12 @@ const input = ref<HTMLInputElement>()
 const caption = ref<InstanceType<typeof PjImageCaption>>()
 const photo = ref<{ name: string, url: string, alt: string }>()
 const source = computed(() => photo.value?.url)
-const { choices, choose, stop, loading, percent, error, preview, resultUrl, results, selected, showOriginal } = useCutoutComparison(source)
+const { choices, choose, stop, loading, percent, error, preview, resultUrl, results, selected, showOriginal, refineEdges } = useCutoutComparison(source)
 const background = ref('transparent')
 const dimensions = ref('')
 const fileError = ref('')
 const dragging = ref(false)
-const downloadName = computed(() => `${photo.value?.name.replace(/\.[^.]+$/, '') || 'image'}-${selected.value?.name}.png`)
+const downloadName = computed(() => `${photo.value?.name.replace(/\.[^.]+$/, '') || 'image'}-${selected.value?.name}${refineEdges.value ? '-refined' : ''}.png`)
 
 const releaseFile = (url?: string) => {
     if (url?.startsWith('blob:')) {
@@ -154,6 +154,11 @@ const selectSample = (sample: typeof samples[number]) => {
                             Each model downloads only when you run it. Your photo stays on this device.
                         </p>
                     </div>
+                    <VvCheckbox
+                        v-model="refineEdges" class="cutout__refinement" name="refine-edges" label="Refine edges"
+                        hint-label="For hard edges on products and vehicles. Leave off for hair or fur."
+                        :value="true" :unchecked-value="false" :disabled="!!loading" switch
+                    />
                     <div v-for="choice in choices" :key="choice.id" class="flex flex-col gap-xs">
                         <p class="text-14">
                             {{ choice.subject }} · <a class="text-brand-readable underline" :href="`https://huggingface.co/${choice.id}`" :aria-label="`${choice.name} model details, ${choice.size} MB`" target="_blank" rel="noopener noreferrer">{{ choice.size }} MB</a>
@@ -292,6 +297,10 @@ const selectSample = (sample: typeof samples[number]) => {
         border: var(--border) solid var(--color-surface-4);
         border-radius: var(--rounded-full);
         cursor: pointer;
+    }
+
+    &__refinement {
+        --vv-checkbox-element-hint-white-space: normal;
     }
 
     &__gallery {

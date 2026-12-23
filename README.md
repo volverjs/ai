@@ -35,9 +35,13 @@ Volver AI scans documents, reads printed text, removes image backgrounds, detect
 - [Cancellation and cleanup](#cancellation-and-cleanup)
 - [Roadmap](#roadmap)
 - [Semantic search](#semantic-search)
+- [Embeddings and search in Node.js](#embeddings-and-search-in-nodejs)
 - [Language detection](#language-detection)
+- [Translation and language detection in Node.js](#translation-and-language-detection-in-nodejs)
+- [OCR and transcription in Node.js](#ocr-and-transcription-in-nodejs)
 - [Audio transcription](#audio-transcription)
 - [Image OCR](#image-ocr)
+- [Background removal in Node.js](#background-removal-in-nodejs)
 - [Translator](#translator)
   - [Choose a model](#choose-a-model)
   - [Translate text](#translate-text)
@@ -161,6 +165,29 @@ Call `index` again with the complete collection, or pass only changed records to
 
 A failed or cancelled rebuild keeps the previous index intact. The default index is memory-only. Pass `{ cacheKey: 'help-articles' }` as the second constructor argument to opt into IndexedDB and call `await index.clearCache()` to delete the snapshot. Vue applications can use `useEmbedding` and `useSemanticSearch` from `@volverjs/ai/vue`. See [the API guide](docs/contents/semantic-search.md) for cancellation, scoring and ownership. Run `pnpm dev:docs` and open **Examples > Semantic search** to compare the rankings on a local JSON or CSV file.
 
+## Embeddings and search in Node.js
+
+Starting with 0.5.0, import `Embedding` and `SemanticSearch` from `@volverjs/ai/node`. Use ESM on Node 22.13+ in the 22 line or Node 24+. Install `@huggingface/transformers@4.3.2` in the server project and [provision a pinned MiniLM mirror](docs/contents/semantic-search.md#run-on-a-node-server). The encoder uses the local CPU and never downloads a missing model.
+
+```typescript
+import { Embedding, SemanticSearch } from '@volverjs/ai/node'
+
+const encoder = new Embedding({ model: 'Xenova/paraphrase-multilingual-MiniLM-L12-v2', modelPath: './models' })
+const rows = [{ id: 1, title: 'Rimborso di un ordine' }, { id: 2, title: 'Cambiare la password' }]
+const index = new SemanticSearch<typeof rows[number]>(encoder)
+try {
+    await index.index(rows, { id: 'id', fields: ['title'] })
+    const hits = await index.search('forgot password', { mode: 'hybrid', topK: 1 })
+    const { output } = await encoder.embed(['Order status', 'Stato ordine'])
+    await index.saveIndex('./help-v1.vvai')
+}
+finally {
+    await encoder.terminate()
+}
+```
+
+In a long-running service, reuse the encoder and terminate it at shutdown. Keep a separate index per authorized dataset. Only `fields` are embedded, but `hit.item` contains the whole record. Serialize writes per index. `saveIndex` creates a **new** file in a trusted directory, never overwriting an existing name. Restore with `await index.importIndex(await readFile(path), rows, options)` using `readFile` from `node:fs/promises`. Strict import and keyword queries need neither a running model nor its native dependencies. The `.vvai` format is shared with the browser, not encrypted. Never let a client choose a path.
+
 ## Language detection
 
 `LanguageDetector` defaults to the browser's on-device API in a secure context. Choose `provider: 'local'` for the bundled [ELD](https://github.com/nitotm/efficient-language-detector-js) worker (60 languages, Apache 2.0), or `provider: 'auto'` to prefer native detection. The probe takes no text and makes no download. Show the proposed provider and `download` (`none`, `browser` or `bundled`) before initialization. There is no cloud service.
@@ -191,6 +218,56 @@ Call `init()` directly from a user gesture. `detect()` never starts initializati
 ELD scores up to 1,000 UTF-16 code units in a dedicated worker and returns up to three `{ detectedLanguage, confidence }` candidates or `[]`. Scores are not probabilities. Review `resolveTranslationPair(output, { to: 'it' })` before binding a native pair. For an approved model, pass an initialized detector to `translator.translate(text, { from: detector, to: 'it' })`. Ambiguous or unsupported pairs require manual selection. The translator does not own the detector or share its download consent. See [detection and translation](docs/contents/translator.md#detect-the-source-language).
 
 In Vue, `useLanguageDetector()` from `@volverjs/ai/vue` exposes `init().promise`, `isReady`, `progress`, `initError`, `detect(text)`, `result`, `error`, `cancel()` and `reset()`. `result.value` contains the latest prediction array. With `{ global: true }`, scopes share the session but not their results. Cancelling a caller does not cancel shared initialization. The last scope releases the session.
+
+## Translation and language detection in Node.js
+
+Starting with 0.5.0, import `Translator` and `LanguageDetector` from `@volverjs/ai/node`. Use ESM on Node 22.13+ in the 22 line or Node 24+. Detection works on its own with the bundled 60-language ELD database, no native dependencies or model download. Translation requires `@huggingface/transformers@4.3.2` and a [verified local OPUS mirror](docs/contents/translator.md#run-on-a-node-server).
+
+```typescript
+import { LanguageDetector, Translator } from '@volverjs/ai/node'
+
+const detector = new LanguageDetector()
+const translator = new Translator({
+    model: 'Xenova/opus-mt-it-en',
+    modelPath: './models',
+    glossary: { 'Cod. articolo': 'Item code' }
+})
+try {
+    const { output } = await translator.translate('Il viaggio in treno è stato molto piacevole.', {
+        from: detector,
+        to: 'en'
+    })
+}
+finally {
+    await Promise.all([translator.terminate(), detector.terminate()])
+}
+```
+
+The selected model fixes the direction. Use `Xenova/opus-mt-en-it` for English to Italian. Omit `from` to trust the configured direction, or pass a detector to **check** it. Uncertain or incompatible input rejects before translation. To inspect the candidates separately, call `await detector.detect(text)`. For a service, reuse instances and terminate them at shutdown. Send short passages, up to 4,096 UTF-8 bytes per call; split on `ERR_AI_TOKEN_LIMIT`. Inference is local to your server, not a silent fallback from the browser.
+
+## OCR and transcription in Node.js
+
+The Node APIs in 0.5.0 accept image and WAV bytes, not URLs or filenames. Use the `@volverjs/ai/node` entry on Node 22.13+ in the 22 line or Node 24+. Install `sharp@0.35.6` for [OCR](docs/contents/ocr.md#run-on-a-node-server) and `@huggingface/transformers@4.3.2` for [Whisper transcription](docs/contents/transcription.md#run-on-a-node-server). Provision the pinned assets before running this example. Each task works without the other task's direct peer.
+
+```typescript
+import { readFile } from 'node:fs/promises'
+import { formatTranscript, Ocr, Transcription } from '@volverjs/ai/node'
+
+const reader = new Ocr({ language: 'it', modelPath: './models' })
+const speech = new Transcription({ model: 'Xenova/whisper-tiny', modelPath: './models' })
+try {
+    const { output: page } = await reader.recognize(await readFile('page.png'), { layout: 'block' })
+    const { output: transcript } = await speech.transcribe(await readFile('clip.wav'), { language: 'it-IT' })
+    const subtitles = formatTranscript(transcript, 'vtt')
+}
+finally {
+    await Promise.all([reader.terminate(), speech.terminate()])
+}
+```
+
+`page` contains recognized text, confidence and word boxes in the oriented image. OCR supports printed Italian and English. Audio can also be a normalized mono `Float32Array` at 16 kHz. For WAV, use PCM16 or float32, mono or stereo, from 8 to 48 kHz. Convert other formats before calling the library. Text detection does not identify a spoken language. Review both outputs before using them. For long clips, allow a longer `timeoutMs` and check `transcript.incomplete`, `transcript.repetitionDetected` and any `estimatedEnd` cues.
+
+Reuse instances in a service. Each starts a separate child on first use, verifies its local assets and performs inference on the server CPU. Limit uploads before buffering and never take file paths, model directories or runtime options from an untrusted request. Server processing transfers any client input to your server.
 
 ## Audio transcription
 
@@ -237,6 +314,38 @@ async function readLabel(file: File, signal: AbortSignal) {
 Use `startCamera` or `useCamera` for a single photo without audio. `prepareDocument` crops and straightens a page from four corners, with optional grayscale contrast enhancement. These [capture and scan steps](docs/contents/ocr.md#capture-and-straighten-a-page) do not load recognition or translation models.
 
 After review, pass the corrected text and its source language to `translateOcr` with a separately selected `Translator`. It preserves line breaks, column gaps and common numeric identifiers. The playground offers Italian to English and English to Italian with independent approval and text exports. The Vue counterpart is `useOcrTranslator`. See [translating a reading](docs/contents/ocr.md#translate-reviewed-text) for provider choice, limits and examples.
+
+## Background removal in Node.js
+
+Version 0.5.0 adds `@volverjs/ai/node` for servers and local scripts. Use Node 22.13+ in the 22 line or Node 24+, ESM and a platform supported by the native packages. Install the optional peers in the server project only:
+
+```bash
+ONNXRUNTIME_NODE_INSTALL=skip pnpm add @huggingface/transformers@4.3.2 sharp@0.35.6
+```
+
+Provision the [pinned model files](docs/contents/remove-background.md#run-on-a-node-server) in a trusted, read-only directory. The runtime does not fetch missing models. Input is encoded `Buffer` or `Uint8Array` data, not a path or URL.
+
+```typescript
+import { readFile, writeFile } from 'node:fs/promises'
+import { RemoveBackground } from '@volverjs/ai/node'
+
+const remover = new RemoveBackground({
+    model: 'BritishWerewolf/U-2-Netp',
+    modelPath: './models',
+    device: 'cpu',
+})
+try {
+    const { output } = await remover.predict(await readFile('product.jpg'), { refineEdges: true })
+    await writeFile('cutout.png', output, { flag: 'wx' })
+}
+finally {
+    await remover.terminate()
+}
+```
+
+For hard-edged products and vehicles, `refineEdges: true` on `predict` or `predictBatch` uses the full-resolution image to reduce halos and background color spill. It is off by default. Keep the original soft matte for hair, fur or translucent objects. [Check both versions](docs/contents/remove-background.md#run-on-a-node-server) around fine details and small openings.
+
+For HTTP, keep one instance per model across requests. Call `await remover.init()` at startup and `await remover.terminate()` at shutdown. Each instance uses one child process, not a browser worker. The default limit is four pending images including the active image, with a second limit of 64 MiB of compressed input. Map `ERR_AI_BUSY` to a temporary overload response such as HTTP 503. Set an upload limit **before** buffering the request. Server processing means the image leaves the client, not that it goes to an external inference service.
 
 ## Translator
 
@@ -494,6 +603,18 @@ const resultImageURL = URL.createObjectURL(resultImageBlob)
 
 Revoke the preview URL when finished. Use PNG or WebP to preserve transparency.
 
+In 0.5.0 or later, pass `{ refineEdges: true }` to `predict` or `predictBatch` for hard-edged objects. The browser runs the same full-resolution filter as Node inside the image worker, with no server call or second model. The same option works with `useRemoveBackground().predict` and `predictBatch` in Vue. It is off by default. Keep the soft mask for hair, fur or translucent materials.
+
+```typescript
+const products = new RemoveBackground({ model: 'BritishWerewolf/U-2-Netp' })
+try {
+    const { output } = await products.predict('/photos/product.jpg', { refineEdges: true })
+}
+finally {
+    products.terminate()
+}
+```
+
 ### Process a batch
 
 In 0.4.0 or later, pass an iterable of images to `predictBatch`. Each iteration yields the zero-based `index` and the usual prediction result. Await your storage or review step inside the loop to avoid retaining every output in memory.
@@ -739,6 +860,15 @@ See [GitHub Releases](https://github.com/volverjs/ai/releases) for published ver
 - [x] [Verify the glossary, scan replacement and 144 batch results on a physical Galaxy S10](test/VISION.md#galaxy-s10-release-checks-2026-12-22), including renderer memory after cancellation and termination.
 - [ ] Measure OCR accuracy on a representative set of photographed documents.
 - [ ] Keep captioning experimental until accuracy, device memory and review workflows have been checked. Keep each download optional and independent of background removal.
+
+### 0.5.0: Node.js runtime
+
+- [x] Add an optional [Node.js CPU entry](#background-removal-in-nodejs) with verified local models, bounded queues and isolated native inference.
+- [x] Process single images and batches with MODNet and U²-Netp. Test the packed entry on Node 22 and 24.
+- [x] Share optional edge refinement across Node, browser and Vue, with a side-by-side quality check in the [vision tests](test/VISION.md).
+- [x] Add [MiniLM embeddings and search](#embeddings-and-search-in-nodejs) with incremental updates and portable `.vvai` snapshots shared with the browser.
+- [x] Add [offline OPUS translation and ELD language detection](#translation-and-language-detection-in-nodejs) with glossary support, direction checks and cancellation.
+- [x] Add [Italian and English OCR and multilingual audio transcription](#ocr-and-transcription-in-nodejs) to the server API, with local assets and subtitle export.
 
 ## Claude Code skill
 

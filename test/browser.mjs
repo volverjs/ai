@@ -181,7 +181,7 @@ const concurrent = async () => {
         check(await cancelled.then(() => false, error => error.name === 'AbortError'), 'Expected image cancellation')
         const results = await Promise.all([
             processor.predict(urls[0]),
-            processor.predict(urls[1]),
+            processor.predict(urls[1], { refineEdges: true }),
             processor.predict(urls[2], { render: false }),
         ])
         const sizes = await Promise.all(results.map(async ({ output }) => {
@@ -205,7 +205,7 @@ const concurrent = async () => {
         context.fillRect(0, 0, 60, 96)
         const photo = await new Promise(resolve => example.toBlob(resolve))
         const batch = []
-        for await (const { index, output } of processor.predictBatch([photo, photo])) {
+        for await (const { index, output } of processor.predictBatch([photo, photo], { refineEdges: true })) {
             check(index === batch.length && output.type === 'image/png', 'Unexpected batch result')
             const image = await createImageBitmap(output)
             check(image.width === 120 && image.height === 96, 'Unexpected batch size')

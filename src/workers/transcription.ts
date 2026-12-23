@@ -1,30 +1,15 @@
 import type { AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers'
-import type { Transcript, TranscriptionInputEvent, TranscriptSegment } from '../types'
-import { pipeline, TextStreamer } from '@huggingface/transformers'
+import type { TranscriptionInputEvent } from '../types'
+import { pipeline } from '@huggingface/transformers'
 import { modelInfo } from '../models'
-import { TRANSCRIPTION_SAMPLE_RATE, WorkerStatus } from '../types'
+import { WorkerStatus } from '../types'
 import { allowCancellation, loadOptions, reportError, reportProgress } from './runtime'
+import { transcribe } from './whisper'
 
 type Job = Extract<TranscriptionInputEvent, { action: 'transcribe' }>
-type Chunk = { timestamp: [number | null, number | null], text: string }
 let recognize: AutomaticSpeechRecognitionPipeline
 const active = new Map<string, Job>()
 let queue = Promise.resolve()
-
-const segmentsFor = (chunks: Chunk[], duration: number) => {
-    const segments: TranscriptSegment[] = []
-    let previous = 0
-    for (const [i, chunk] of chunks.entries()) {
-        const text = chunk.text.trim()
-        const start = Math.max(previous, chunk.timestamp[0] ?? previous)
-        const end = Math.min(duration, chunk.timestamp[1] ?? chunks[i + 1]?.timestamp[0] ?? duration)
-        if (text && Number.isFinite(start) && Number.isFinite(end) && Math.round(end * 1000) > Math.round(start * 1000)) {
-            segments.push({ start, end, text })
-            previous = end
-        }
-    }
-    return segments
-}
 
 const run = async (key: string) => {
     const job = active.get(key)
@@ -38,20 +23,8 @@ const run = async (key: string) => {
         }
     }
     try {
+        const output = await transcribe(recognize, samples, language, check)
         check()
-        // Whisper 4.3.2 forwards streamer callbacks, but not stopping_criteria, to its seek loop.
-        const result = await recognize(samples, {
-            language,
-            task: 'transcribe',
-            return_timestamps: true,
-            chunk_length_s: 30,
-            stride_length_s: 5,
-            streamer: new TextStreamer(recognize.tokenizer, { callback_function: check, token_callback_function: check }),
-        })
-        check()
-        const duration = samples.length / TRANSCRIPTION_SAMPLE_RATE
-        const segments = segmentsFor(result.chunks ?? [], duration)
-        const output: Transcript = { language, duration, text: result.text.trim(), segments }
         postMessage({ status: WorkerStatus.Result, output, key })
     }
     catch (error) {

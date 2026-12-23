@@ -9,7 +9,7 @@ description: 'Find related records in a local collection even when a query uses 
 
 `Xenova/paraphrase-multilingual-MiniLM-L12-v2` supports Italian and English. Its quantized weights and tokenizer total about 135 MB. For English-only collections, `Xenova/all-MiniLM-L6-v2` needs about 24 MB. Both run in a WebAssembly worker and produce 384-dimensional vectors using mean pooling and L2 normalization. Vectors from different models are not interchangeable.
 
-Creating an `Embedding` starts a worker. The first call to `init`, `embed`, or a non-empty `index` starts loading model assets. Ask before downloading. Input text is processed locally. Set `modelBaseUrl` and `wasmBaseUrl` to serve the assets yourself.
+In the browser, creating an `Embedding` starts a worker. The first call to `init`, `embed`, or a non-empty `index` starts loading model assets. Ask before downloading. Input text is processed locally. Set `modelBaseUrl` and `wasmBaseUrl` to serve the assets yourself. For local CPU inference in an application backend, see [Run on a Node server](./#/semantic-search#run-on-a-node-server).
 
 ### Index and search
 
@@ -103,6 +103,59 @@ Both paths reuse vectors when the ID (including its type), projected text, field
 
 `indexStats` describes the last completed operation. `onIndexProgress` counts reused records as processed. Await consecutive changes: a new operation supersedes any pending one and starts from the last committed collection. A failed or cancelled operation keeps the previous index, including its keyword matches.
 
+### Run on a Node server
+
+Use the separate `@volverjs/ai/node` entry in 0.5.0 or later. It requires ESM, Node 22.13+ in the 22 line or Node 24+, and a supported native CPU platform. In the server application, install the optional peer for inference:
+
+```bash
+ONNXRUNTIME_NODE_INSTALL=skip pnpm add @huggingface/transformers@4.3.2
+```
+
+`skip` avoids extra GPU downloads on platforms with bundled CPU binaries. The Node entry does not require Vue. Only OCR and background removal need a direct Sharp peer; Transformers.js may install Sharp transitively.
+
+Provision one of these revisions under `modelPath/<model>/resolve/<revision>/` (default root: `./models`, resolved at construction):
+
+| Model | Revision |
+| --- | --- |
+| `Xenova/paraphrase-multilingual-MiniLM-L12-v2` | [2c4055b12046f11709e9df2c122e59ffbdc2f900](https://huggingface.co/Xenova/paraphrase-multilingual-MiniLM-L12-v2/tree/2c4055b12046f11709e9df2c122e59ffbdc2f900) |
+| `Xenova/all-MiniLM-L6-v2` | [751bff37182d3f1213fa05d7196b954e230abad9](https://huggingface.co/Xenova/all-MiniLM-L6-v2/tree/751bff37182d3f1213fa05d7196b954e230abad9) |
+
+Copy `config.json`, `tokenizer.json`, `tokenizer_config.json` and `onnx/model_quantized.onnx` byte for byte. Use regular files, not Git LFS pointers or symlinks. The child checks the four SHA-256 digests before loading. Keep the mirror read-only and immutable while in use. No remote fallback, client-selected paths or request-specific model IDs.
+
+```typescript
+import { readFile } from 'node:fs/promises'
+import { Embedding, SemanticSearch } from '@volverjs/ai/node'
+
+const encoder = new Embedding({
+    model: 'Xenova/paraphrase-multilingual-MiniLM-L12-v2',
+    modelPath: './models',
+    maxPending: 4,
+    timeoutMs: 120000
+})
+const rows = [{ id: 1, title: 'Reset a password' }, { id: 2, title: 'Request a refund' }]
+const options = { id: 'id', fields: ['title'] } as const
+const index = new SemanticSearch<typeof rows[number]>(encoder)
+try {
+    await index.index(rows, options)
+    const path = './help-v1.vvai'
+    await index.saveIndex(path)
+
+    const restored = new SemanticSearch<typeof rows[number]>(encoder)
+    await restored.importIndex(await readFile(path), rows, options)
+    const hits = await restored.search('ho dimenticato la password', { mode: 'hybrid', topK: 1 })
+    const vectors = (await encoder.embed(['Password', 'Rimborso'])).output
+}
+finally {
+    await encoder.terminate()
+}
+```
+
+- **Serving requests:** keep one encoder per model alive until shutdown. `init()` optionally warms the process. Otherwise the first `embed()` starts it. Each call accepts 1 to 16 nonblank strings, at most 16 KiB of UTF-8 per string, and returns one normalized `Float32Array` per string in input order. Both tokenizers truncate at 512 tokens, including special tokens. Split long documents before indexing. Limit request and query sizes before search, including keyword queries.
+- **Load:** each instance runs one batch at a time in its own child. `maxPending` (1 to 16, default 4) includes active work. Queries and indexing batches compete for the same slots. `ERR_AI_BUSY` rejects the request or build without retrying. The previous index stays searchable. Schedule builds outside peak traffic or retry the full change later with bounded backoff. An aborted active request stops waiting but retains its slot until the native call finishes or times out. `timeoutMs` applies separately to startup and each active batch, not queue time. A stopped process rejects unsent work with `ERR_AI_NOT_STARTED` if another batch was active. A new request can restart it. Use `signal` for client disconnects and `onIndexProgress` for indexing; local weights have no download progress.
+- **Isolation:** sending text from a browser to your server transfers that text. Do not silently switch runtimes. Filter records by authorization **before** indexing, isolate tenants and return only permitted properties. `hit.item` contains the original object, not just `fields`. Do not log queries, vectors or results. Ranking is exact and runs in memory in the parent, so size the collection for its event loop and memory budget.
+- **Writes:** use one writer per index. Serialize each update and its save together. Concurrent builds supersede one another, they do not merge. `saveIndex(path, { signal })` returns the byte count and publishes a complete file under a new name using a hard link. Use a private, pre-existing directory on a filesystem that supports hard links. Files request mode `0600` on POSIX. An existing name fails with `EEXIST`. Publication is atomic, but the parent directory is not synced: after a power loss the new name may be missing. Keep the previous snapshot until the replacement has been verified. A killed writer or a cleanup failure can leave a private `.tmp` file. The `AI_INDEX_CLEANUP` warning does not change the result of publication. `clear()` and `clearCache()` do not delete files. Manage retention and access in the application.
+- **Restore:** `importIndex` reads bytes, not a path. Use only a trusted snapshot paired with the matching authorized records. A strict restore and a keyword query need no model. Semantic and hybrid queries with positive semantic weight use the encoder. CPU and browser WASM share the model identity and file format, not a guarantee of bit-identical floating-point scores or tie order for near matches.
+
 ### Precompile and export
 
 To avoid document inference on every client, export a built index once. With Web Crypto available, `await index.exportIndex()` returns an `ArrayBuffer` suitable for a `Blob` or a file. An export captures the last complete snapshot and rejects if that snapshot is cleared or replaced during serialization.
@@ -116,7 +169,7 @@ pnpm precompile:search --mirror ./models --input ./products.json \
 
 Run the CLI in a trusted build directory. Use relative paths inside it for the model mirror, `.json` input and `.vvai` files. Create the output directory first. Absolute paths, parent traversal and symbolic links are not supported. To keep data outside the checkout, run `node /path/to/ai/scripts/precompile-search.mjs` from your build directory with the same relative arguments.
 
-The script defaults to multilingual MiniLM. Use `--model Xenova/all-MiniLM-L6-v2` for the English model. For incremental builds, add `--previous ./products.vvai` and choose a new output path. The script refuses to overwrite an existing file. The Node encoder uses local assets only and loads lazily when embeddings are missing. It is not a browser dependency.
+The script defaults to multilingual MiniLM. Use `--model Xenova/all-MiniLM-L6-v2` for the English model. For incremental builds, add `--previous ./products.vvai` and choose a new output path. The script refuses to overwrite an existing file. In 0.5 the output directory must support hard links. The script now shares the Node encoder, including its 16 KiB UTF-8 limit per newly encoded record after field selection, trimming and joining with newlines. Oversized inputs fail the build rather than being silently cut or skipped. The encoder uses local assets only and loads lazily when embeddings are missing. It is not a browser dependency.
 
 On the client, load the matching records separately. Metadata can differ, and records can arrive in a different order. The current record order breaks ties.
 

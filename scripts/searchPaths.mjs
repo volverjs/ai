@@ -16,7 +16,7 @@ const localPath = async (root, option, value, extension) => {
     if (extension && extname(path) !== extension) {
         throw invalid(option)
     }
-    // The destination may not exist yet. Its leaf is created exclusively by writeFile('wx').
+    // The output may not exist yet. saveIndex publishes it with an exclusive hard link.
     const existing = option === 'output' ? dirname(path) : path
     const canonical = await realpath(existing)
     const local = relative(root, canonical)

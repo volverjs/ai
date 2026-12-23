@@ -1,5 +1,4 @@
-import type { LanguagePrediction } from './LanguageDetector'
-import type { TranslationPair } from './types'
+import type { LanguagePrediction, TranslationPair } from './types/translation.js'
 import { modelInfo } from './models'
 import { defaultModel, modelPair, nativePair } from './providers/languages'
 

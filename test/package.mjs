@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { createReadStream, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -8,7 +8,7 @@ import { extname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { build } from 'vite'
 
-const app = mkdtempSync(join(tmpdir(), 'ai-consumer-'))
+const app = mkdtempSync(join(tmpdir(), 'ai consumer-'))
 const run = (bin, args) => execFileSync(bin, args, { stdio: 'inherit' })
 run('pnpm', ['pack', '--pack-destination', app])
 const archive = readdirSync(app).find(name => name.endsWith('.tgz'))
@@ -24,6 +24,35 @@ for (const file of notices) {
 assert.match(readFileSync(join(deps, '@volverjs/ai/public/licenses/onnxruntime.txt'), 'utf8'), /Copyright \(c\) Microsoft Corporation/)
 assert(readFileSync(join(deps, '@volverjs/ai/CREDITS.md'), 'utf8').includes(readFileSync('node_modules/@huggingface/transformers/LICENSE', 'utf8').trim()))
 assert(!existsSync(join(deps, 'tesseract.js-core')))
+assert(!existsSync(join(deps, 'sharp')) && !existsSync(join(deps, 'onnxruntime-node')) && !existsSync(join(deps, '@types/node')))
+const smoke = join(app, 'server.mjs')
+writeFileSync(smoke, `import assert from 'node:assert/strict'
+import { Embedding, formatTranscript, LanguageDetector, Ocr, RemoveBackground, resolveSourceLanguage, SemanticSearch, Transcription, Translator } from '@volverjs/ai/node'
+const modelPath = import.meta.dirname
+const encoder = new Embedding({ model: 'Xenova/all-MiniLM-L6-v2', modelPath })
+const search = new SemanticSearch(encoder)
+assert.equal(search.size, 0)
+const detector = new LanguageDetector()
+const translator = new Translator({ model: 'Xenova/opus-mt-it-en', modelPath })
+try {
+    assert.equal(resolveSourceLanguage((await detector.detect('Il viaggio in treno è stato molto piacevole.')).output), 'it')
+    assert.deepEqual((await detector.detect('123')).output, [])
+    assert.equal((await translator.translate('Martedì 09:00')).output, 'Tuesday 09:00')
+    await assert.rejects(translator.translate('OK', { from: detector }), /Uncertain/)
+    assert.equal(translator.ready, false)
+} finally { await detector.terminate() }
+const reader = new Ocr({ language: 'it', modelPath })
+try {
+    await assert.rejects(reader.init(), process.argv[2] === 'peers' ? /local model/ : /Install sharp/)
+} finally { await reader.terminate() }
+assert.equal(formatTranscript({ text: 'Example', segments: [], language: 'en', duration: 1 }, 'txt'), 'Example')
+for (const model of [translator, encoder, new RemoveBackground({ modelPath }), new Transcription({ model: 'Xenova/whisper-tiny', modelPath })]) {
+    try {
+        assert.equal(model.ready, false)
+        await assert.rejects(model.init(), process.argv[2] === 'peers' ? /local model/ : /Install @huggingface/)
+    } finally { await model.terminate() }
+}`)
+run(process.execPath, [smoke])
 assert(!readdirSync(join(deps, '@volverjs/ai'), { recursive: true }).some(file => /\.(?:wasm|onnx|traineddata(?:\.gz)?)$/.test(file)))
 const entry = join(app, 'check.ts')
 const check = () => run('tsc', ['--ignoreConfig', '--strict', '--module', 'esnext', '--moduleResolution', 'bundler', '--target', 'es2022', '--noEmit', entry])
@@ -81,8 +110,10 @@ const info = await getTranslationCapabilities(options)
 const text: string = (await new Translator(options).translate('Good morning')).output
 const remover = new RemoveBackground()
 const image: Blob = (await remover.predict('blob:local')).output
-const local: Blob = (await remover.predict(new File([image], 'photo.png'))).output
-for await (const { index, output } of remover.predictBatch([local, '/sample.jpg'], { type: 'image/webp' })) {
+const local: Blob = (await remover.predict(new File([image], 'photo.png'), { refineEdges: true })).output
+// @ts-expect-error Browser refinement also requires a boolean.
+remover.predict(image, { refineEdges: 'false' })
+for await (const { index, output } of remover.predictBatch([local, '/sample.jpg'], { type: 'image/webp', refineEdges: true })) {
     const item: [number, Blob] = [index, output]
 }
 // @ts-expect-error A batch must never bind a canvas.
@@ -129,8 +160,8 @@ const firstTitle: string = ui.results.value[0].item.title
 const vectors: Float32Array[] = useEmbedding({ model }).result.value
 const result: string = useTranslator(options).translate(ref('Hello')).result.value
 const cutouts = useRemoveBackground()
-const url: string | undefined = cutouts.predict(ref('blob:local')).resultUrl.value
-const batch: AsyncIterable<{ index: number, output: Blob }> = cutouts.predictBatch([image])`)
+const url: string | undefined = cutouts.predict(ref('blob:local'), { refineEdges: true }).resultUrl.value
+const batch: AsyncIterable<{ index: number, output: Blob }> = cutouts.predictBatch([image], { refineEdges: true })`)
 check()
 const precompile = process.argv[2] === '--browser' && process.argv[4] === '--precompile'
 writeFileSync(join(app, 'index.html'), `<!doctype html><meta charset="utf-8"><button id="recovery">Test interrupted loading first</button> <button id="native">Test native</button> <button id="detect">Detect and translate</button> <label>English speech <input type="file" accept="audio/*" id="audio"></label> <button id="transcribe">Test transcription</button> <button id="wasm">Test WASM</button> <button id="webgpu">Test GPU</button> <button id="concurrent">Test concurrent canvas</button> <button id="ocr">Test OCR</button> <button id="semantic">Test semantic search</button> <button id="bench100">Benchmark 100</button> <button id="bench1000">Benchmark 1000</button> <button id="bench10000">Benchmark 10000</button> <button id="restore">Test IndexedDB 10000</button> ${precompile ? '<button id="precompiled">Test precompiled index</button>' : ''}<output></output><pre></pre><script type="module" src="/browser.mjs"></script>`)
@@ -146,7 +177,97 @@ for (const name of ['translator', 'removeBackground', 'embedding', 'languageDete
     assert(worker, `Missing ${name} worker`)
     assert(statSync(join(output, 'assets', worker)).size < 2_000_000, 'Unexpected inline model or WASM binary')
 }
+for (const name of assets.filter(name => name.endsWith('.js'))) {
+    assert.doesNotMatch(readFileSync(join(output, 'assets', name), 'utf8'), /node:child_process|node:timers|onnxruntime-node|dist\/node\/|["']sharp["']/)
+}
 console.log('PASS: independent core types, Vue types, Vite bundle and worker assets')
+
+mkdirSync(join(deps, '@types'))
+symlinkSync(realpathSync('node_modules/@types/node'), join(deps, '@types/node'), 'junction')
+writeFileSync(entry, `import { Buffer } from 'node:buffer'
+import { Embedding, SemanticSearch, RemoveBackground, type NodeEmbeddingModel, type NodeImageModel, type SearchResult } from '@volverjs/ai/node'
+import { createGlossary, LanguageDetector, resolveSourceLanguage, Translator, type LanguagePrediction, type NodeTranslationModel, type TranslationResult } from '@volverjs/ai/node'
+import { Ocr, type OcrResult, Transcription, type Transcript, formatTranscript, transcriptionLanguages } from '@volverjs/ai/node'
+const ocr = new Ocr({ language: 'it', modelPath: './models' })
+const page: OcrResult = (await ocr.recognize(Buffer.alloc(10), { layout: 'line', rotation: 90 })).output
+const speech = new Transcription({ model: 'Xenova/whisper-tiny' })
+const transcript: Transcript = (await speech.transcribe(new Float32Array([0.5]), { language: 'it-IT' })).output
+const captions: string = formatTranscript(transcript, 'vtt')
+await speech.transcribe(Buffer.alloc(10), { language: transcriptionLanguages[0] })
+// @ts-expect-error No client-selected paths or URLs.
+ocr.recognize('file.png')
+// @ts-expect-error Never treat a path as a recording.
+speech.transcribe('file.wav', { language: 'en' })
+// @ts-expect-error Provide an explicit spoken language.
+speech.transcribe(new Float32Array(2), {})
+await Promise.all([ocr.terminate(), speech.terminate()])
+const detector = new LanguageDetector()
+const predictions: LanguagePrediction[] = (await detector.detect('Good morning, how are you?')).output
+const source: string = resolveSourceLanguage(predictions)
+const direction: NodeTranslationModel = 'Xenova/opus-mt-en-it'
+const translator = new Translator({ model: direction, device: 'cpu', modelPath: './models', glossary: createGlossary({ 'Item code': 'Codice articolo' }) })
+const translation: TranslationResult = await translator.translate('Good morning, how are you?', { from: detector, to: 'it', signal: AbortSignal.timeout(1000) })
+const text: string = translation.output
+await Promise.all([translator.terminate(), detector.terminate()])
+// @ts-expect-error Never choose a model implicitly.
+new Translator({ from: 'en', to: 'it' })
+// @ts-expect-error Server translation only allows pinned OPUS models.
+new Translator({ model: 'Xenova/nllb-200-distilled-600M' })
+// @ts-expect-error Browser-native detection is unavailable in Node.
+new LanguageDetector({ provider: 'native' })
+const embeddingModel: NodeEmbeddingModel = 'Xenova/all-MiniLM-L6-v2'
+const encoder = new Embedding({ model: embeddingModel, modelPath: './models' })
+const vector: Float32Array = (await encoder.embed(['hello'], { signal: AbortSignal.timeout(1000) })).output[0]
+type Row = { id: number, title: string }
+const search = new SemanticSearch<Row>(encoder)
+const rows = [{ id: 1, title: 'Lamp' }]
+const config = { id: 'id', fields: ['title'] } as const
+await search.index(rows, config)
+const bytes: number = await search.saveIndex('first.vvai')
+await search.importIndex(Buffer.from(await search.exportIndex()), rows, config)
+await search.update({ upsert: rows })
+const hit: SearchResult<Row> = (await search.search('light', { mode: 'hybrid' }))[0]
+await encoder.terminate()
+// @ts-expect-error IndexedDB is not a Node persistence option.
+new SemanticSearch<Row>(encoder, { cacheKey: 'help' })
+// @ts-expect-error The image model cannot produce embeddings.
+new Embedding({ model: 'Xenova/modnet' })
+const model: NodeImageModel = 'BritishWerewolf/U-2-Netp'
+const remover = new RemoveBackground({ model, device: 'cpu', modelPath: './models' })
+const image = Buffer.alloc(20)
+const result: Buffer = (await remover.predict(image, { refineEdges: true })).output
+// @ts-expect-error Edge refinement is a boolean opt-in.
+remover.predict(image, { refineEdges: 'false' })
+for await (const { output } of remover.predictBatch([image, new Uint8Array(20)], { refineEdges: true })) {
+    const png: Buffer = output
+}
+// @ts-expect-error Never fetch a client-supplied path or URL.
+remover.predict('photo.jpg')
+// @ts-expect-error The Node runtime is CPU-only.
+new RemoveBackground({ device: 'webgpu' })
+await remover.terminate()`)
+run('tsc', ['--ignoreConfig', '--strict', '--module', 'nodenext', '--lib', 'es2023', '--types', 'node', '--typeRoots', join(deps, '@types'), '--target', 'es2022', '--noEmit', entry])
+for (const name of ['sharp', '@huggingface/transformers']) {
+    mkdirSync(join(deps, name, '..'), { recursive: true })
+    symlinkSync(realpathSync(join('node_modules', name)), join(deps, name), 'junction')
+}
+run(process.execPath, [smoke, 'peers'])
+console.log('PASS: Node-only types, optional native peers and offline failure without model files')
+const native = join(app, 'native.mjs')
+writeFileSync(native, readFileSync(new URL('./native.mjs', import.meta.url)))
+run(process.execPath, [native])
+const nodeTest = new Map([
+    ['--node', 'node.mjs'],
+    ['--node-search', 'node-search.mjs'],
+    ['--node-language', 'node-language.mjs'],
+    ['--node-media', 'node-media.mjs'],
+]).get(process.argv[2])
+if (nodeTest) {
+    assert(process.argv[3], 'Pass the root of a pinned local model mirror')
+    const test = join(app, nodeTest)
+    writeFileSync(test, readFileSync(new URL(nodeTest, import.meta.url)))
+    run(process.execPath, [test, ...process.argv.slice(3).map(path => resolve(path))])
+}
 
 if (process.argv[2] === '--browser') {
     const mirror = process.argv[3]
@@ -156,16 +277,16 @@ if (process.argv[2] === '--browser') {
         const { corpus } = await import('./searchBenchmark.mjs')
         const support = JSON.parse(readFileSync(join(app, 'search-sample.json'), 'utf8'))
         const catalog = JSON.parse(readFileSync(join(app, 'search-catalog.json'), 'utf8'))
-        const { SemanticSearch } = await import('@volverjs/ai')
+        const { SemanticSearch } = await import('@volverjs/ai/node')
         const { searchEncoder } = await import('../scripts/searchEncoder.mjs')
         const source = searchEncoder(root)
         try {
             const index = new SemanticSearch(source)
             await index.index(corpus(support, catalog, 10000).items, { id: 'id', fields: ['title', 'description'] })
-            writeFileSync(join(output, 'products.vvai'), new Uint8Array(await index.exportIndex()), { flag: 'wx', mode: 0o600 })
+            await index.saveIndex(join(output, 'products.vvai'))
         }
         finally {
-            await source.dispose()
+            await source.terminate()
         }
     }
     const runtime = createRequire(import.meta.resolve('@huggingface/transformers'))

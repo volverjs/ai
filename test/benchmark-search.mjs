@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process'
 import { cpus } from 'node:os'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { models, SemanticSearch } from '@volverjs/ai'
+import { models } from '@volverjs/ai'
+import { SemanticSearch } from '@volverjs/ai/node'
 import { multilingual, searchEncoder } from '../scripts/searchEncoder.mjs'
 import catalog from './fixtures/search-catalog.json' with { type: 'json' }
 import support from './fixtures/search-sample.json' with { type: 'json' }
@@ -18,15 +19,17 @@ const run = async (count) => {
     }
     const data = corpus(support, catalog, count)
     const source = searchEncoder(mirror)
-    const loadMs = await source.init()
     try {
+        const start = performance.now()
+        await source.init()
+        const loadMs = performance.now() - start
         const index = new SemanticSearch(source)
         const report = await benchmark(index, data)
         const revision = models[multilingual].revision
-        console.log(JSON.stringify({ engine: 'onnxruntime-node', node: process.version, cpu: cpus()[0].model, revision, loadMs, peakRssKiB: process.resourceUsage().maxRSS, ...report }))
+        console.log(JSON.stringify({ engine: 'onnxruntime-node', node: process.version, cpu: cpus()[0].model, revision, loadMs, parentPeakRssKiB: process.resourceUsage().maxRSS, ...report }))
     }
     finally {
-        await source.dispose()
+        await source.terminate()
     }
 }
 

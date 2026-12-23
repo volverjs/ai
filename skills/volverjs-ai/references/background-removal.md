@@ -1,5 +1,15 @@
 # Remove a background
 
+## Node.js server
+
+Check for `./node` in the installed exports first. Version 0.5.0 adds `import { RemoveBackground } from '@volverjs/ai/node'`. It uses optional server peers `@huggingface/transformers` 4.3.2 and `sharp` 0.35.6, plus a trusted local `modelPath` containing the pinned files. Use `Xenova/modnet` for portraits or `BritishWerewolf/U-2-Netp` for general objects. Never take paths, URLs or model identifiers from uploads.
+
+Pass `Buffer` or `Uint8Array` to `predict` and await the PNG or WebP `output` buffer. Use `predictBatch` for an iterable of images. Reuse an initialized instance across requests, map `ERR_AI_BUSY` to a bounded retry policy, and await `terminate()` at shutdown. Enforce upload and authorization limits before buffering. Server processing is a data transfer from the client and must not silently replace browser processing.
+
+For opaque products or vehicles, try `remover.predict(bytes, { refineEdges: true })` or the same option on `predictBatch`. It sharpens the contour at input resolution and reduces background color spill. It is off by default. Check the PNG against both light and dark backgrounds, especially openings, highlights and thin details. Leave it off for hair, fur or semitransparent subjects.
+
+## Browser
+
 Use `Xenova/modnet` (the default) for portraits. For general subjects, pets or a smaller first download, use `BritishWerewolf/U-2-Netp` (about 4.6 MB, WebAssembly). Check the model license and device support before changing models.
 
 ```typescript
@@ -19,6 +29,8 @@ async function cutout(file: File, signal: AbortSignal) {
 The core API accepts a `File` or `Blob` from 0.4. On older builds pass a caller-owned blob URL and revoke it after prediction. Prefer PNG or WebP when alpha is needed. A remote URL requires a fetch and the relevant CORS permissions. Revoke preview URLs only when replaced or no longer displayed.
 
 For batches in 0.4, iterate `for await (const { index, output } of remover.predictBatch(files, { signal }))` and await the consumer of each blob inside the loop. The index starts at zero. Breaking stops input consumption; an error stops the batch. The iterator never binds or paints a canvas. Vue exposes `useRemoveBackground().predictBatch` with scope cancellation. Limit each input to 25 MiB, 16,777,216 pixels and 8,192 pixels per side. See the [image guide](https://volverjs.github.io/ai/#/remove-background).
+
+In 0.5, pass `refineEdges: true` to `predict` or `predictBatch` for hard-edged products. The option belongs to each operation, not the model or the shared worker key. The Vue composable accepts it on those same calls. The filter runs locally in the worker and changes both the exported blob and the bound preview. Keep it off for delicate edges or translucent materials. Check each option against light and dark backgrounds.
 
 Bind a canvas on the first initialization of a dedicated instance. Vue waits for a conditional canvas ref on the next render. If it is still missing, handle `InvalidStateError`. Keep the same element mounted after binding (use `v-show` rather than recreating it with `v-if`). Do not bind a second canvas to the same worker. When sharing an encoder for independent previews, request blobs and keep rendering ownership in the component. Check transparency on a partially transparent image and ensure a late prediction cannot repaint a newer one.
 

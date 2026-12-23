@@ -1,12 +1,7 @@
 import type { TranscriptionInput } from './types/transcription'
 import { recordingLimits, waitForMedia } from './media'
-import { MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, TRANSCRIPTION_SAMPLE_RATE } from './types/transcription'
-
-const checkLength = (length: number) => {
-    if (!length || length > MAX_AUDIO_SECONDS * TRANSCRIPTION_SAMPLE_RATE) {
-        throw new RangeError(`Provide non-empty audio up to ${MAX_AUDIO_SECONDS} seconds`)
-    }
-}
+import { checkLength, checkSamples } from './speech'
+import { MAX_AUDIO_BYTES, TRANSCRIPTION_SAMPLE_RATE } from './types/transcription'
 
 const decode = async (blob: Blob, signal: AbortSignal) => {
     if (!(blob instanceof Blob)) {
@@ -48,17 +43,6 @@ export const audioSamples = async (input: TranscriptionInput, signal: AbortSigna
         samples = await decode(input, signal)
     }
     signal.throwIfAborted()
-    let audible = false
-    for (const sample of samples) {
-        if (!Number.isFinite(sample)) {
-            throw new TypeError('Audio samples must be finite')
-        }
-        if (sample !== 0) {
-            audible = true
-        }
-    }
-    if (!audible) {
-        throw new RangeError('The audio contains only silence')
-    }
+    checkSamples(samples)
     return samples
 }

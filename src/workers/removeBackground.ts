@@ -5,6 +5,7 @@ import { modelInfo } from '../models'
 import { MAX_IMAGE_BYTES, RemoveBackgroundAction, WorkerStatus } from '../types'
 import { createImageQueue, decodeImage } from './image'
 import { segment } from './imageMatte'
+import { refineMatte, sourceAlpha } from './refineEdges'
 import { loadOptions, reportError, reportProgress } from './runtime'
 
 let model: PreTrainedModel
@@ -59,10 +60,15 @@ const predict = async ({ url, config, key, render }: RemoveBackgroundPredictEven
     const { canvas, context } = await decodeImage(await readImage(url, signal), signal)
     try {
         const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
+        const { refineEdges, ...encoding } = config ?? {}
+        const alpha = refineEdges ? sourceAlpha(pixels.data) : undefined
         await segment(model, processor, pixels, signal)
+        if (alpha) {
+            await refineMatte(pixels, alpha, signal)
+        }
         signal.throwIfAborted()
         context.putImageData(pixels, 0, 0)
-        const output = await canvas.convertToBlob(config)
+        const output = await canvas.convertToBlob(encoding)
         signal.throwIfAborted()
         // The owner checks cancellation at commit time, even if a cancel message is still in transit.
         const result = { status: WorkerStatus.Result, output, key }

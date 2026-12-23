@@ -30,7 +30,8 @@ it('pulls one file at a time, never claims a canvas and closes the source on ear
             closed()
         }
     }
-    const batch = remover.predictBatch(photos(), { type: 'image/webp', quality: 0.8 })
+    const options = { type: 'image/webp' as const, quality: 0.8, refineEdges: true }
+    const batch = remover.predictBatch(photos(), options)
     expect(worker.messages).toEqual([])
     expect(pulled).not.toHaveBeenCalled()
     const first = batch.next()
@@ -38,7 +39,8 @@ it('pulls one file at a time, never claims a canvas and closes the source on ear
     worker.emit(ready)
     await Promise.resolve()
     const request = worker.messages[1]
-    expect(request).toMatchObject({ render: false, url: 'blob:owned', config: { type: 'image/webp', quality: 0.8 } })
+    expect(request).toMatchObject({ render: false, url: 'blob:owned', config: { type: 'image/webp', quality: 0.8, refineEdges: true } })
+    options.refineEdges = false
     worker.emit({ status: 'result', key: request.key, output })
     await expect(first).resolves.toMatchObject({ done: false, value: { index: 0, output } })
     expect(pulled).toHaveBeenCalledOnce()
@@ -55,7 +57,7 @@ it('pulls one file at a time, never claims a canvas and closes the source on ear
     }
     expect(closed).toHaveBeenCalledOnce()
     expect(worker.messages).toHaveLength(3)
-    expect(worker.messages[2]).toMatchObject({ render: false, url: 'blob:borrowed' })
+    expect(worker.messages[2]).toMatchObject({ render: false, url: 'blob:borrowed', config: { refineEdges: true } })
     expect(pulled).toHaveBeenCalledTimes(2)
     expect(revoke).toHaveBeenCalledOnce()
     remover.terminate()
@@ -119,6 +121,8 @@ it('rejects invalid batches and oversized local files without loading weights', 
     expect((await remover.predictBatch([]).next()).done).toBe(true)
     await expect(remover.predictBatch('photo.jpg').next()).rejects.toThrow('iterable')
     await expect(remover.predictBatch(['photo'], { signal: controller.signal }).next()).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(remover.predict('one.jpg', { refineEdges: 'false' as never })).rejects.toThrow('refineEdges')
+    await expect(remover.predictBatch(['one.jpg'], { refineEdges: null as never }).next()).rejects.toThrow('refineEdges')
     await expect(remover.predict(new Blob())).rejects.toThrow(RangeError)
     const huge = new Blob(['x'])
     Object.defineProperty(huge, 'size', { value: MAX_IMAGE_BYTES + 1 })
@@ -190,11 +194,13 @@ it('cancels only the disposed Vue scope on a shared worker', async () => {
     const first = a.run(() => useRemoveBackground({ global: true }))!
     const second = b.run(() => useRemoveBackground({ global: true }))!
     const worker = workerOf(first.backgroundRemover)
-    const left = first.predictBatch(['one']).next()
+    const left = first.predictBatch(['one'], { refineEdges: true }).next()
     const right = second.predictBatch(['two']).next()
     worker.emit(ready)
     await Promise.resolve()
     const [, one, two] = worker.messages
+    expect(one.config.refineEdges).toBe(true)
+    expect(two.config.refineEdges).toBeUndefined()
     a.stop()
     await expect(left).rejects.toMatchObject({ name: 'AbortError' })
     expect(worker.messages[3]).toEqual({ action: 'cancel', key: one.key })

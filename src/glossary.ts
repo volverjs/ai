@@ -1,4 +1,4 @@
-import type { TranslationGlossary, TranslationPair } from './types'
+import type { TranslationGlossary, TranslationPair } from './types/translation.js'
 
 const weekdays = [
     ['Lunedì', 'Monday'],
@@ -192,8 +192,8 @@ const customMatches = (text: string, glossary: TranslationGlossary) => {
     return matches
 }
 
-type TranslationPart = { text: string, translate: boolean }
-const appendProse = (parts: TranslationPart[], text: string) => {
+export type TranslationPart = { text: string, translate: boolean }
+export const appendProse = (parts: TranslationPart[], text: string) => {
     const prose = text.trim()
     if (!prose || prose.split(/\s+/u).every(isDocumentLiteral)) {
         parts.push({ text, translate: false })

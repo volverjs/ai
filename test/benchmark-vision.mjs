@@ -1,19 +1,15 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { readFile, realpath } from 'node:fs/promises'
 import { cpus } from 'node:os'
-import { resolve } from 'node:path'
 import process from 'node:process'
+import { setImmediate } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { AutoImageProcessor, AutoModel, env, LogLevel, RawImage } from '@huggingface/transformers'
 import { models } from '../src/models.ts'
+import { isNodeImageModel, verifiedDirectory } from '../src/node/assets.ts'
 import { segment } from '../src/workers/imageMatte.ts'
+import { refineMatte, sourceAlpha } from '../src/workers/refineEdges.ts'
 
-const weights = {
-    'BritishWerewolf/U-2-Netp': '309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8',
-    'Xenova/modnet': '07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9',
-}
 const cup = `<path d="M330 116 C488 94 451 267 327 252" fill="none" stroke="#7a3025" stroke-width="26"/>
     <path d="M112 92 H359 L345 277 Q340 316 304 316 H167 Q125 315 122 277 Z" fill="url(#ceramic)"/>
     <ellipse cx="235" cy="92" rx="124" ry="23" fill="#9c4939"/>
@@ -101,14 +97,9 @@ const score = ({ name, data, expected, width }, output) => {
 }
 
 const run = async (mirror, id) => {
-    assert(Object.hasOwn(weights, id))
-    const { revision, weightsBytes, dtype } = models[id]
-    const root = resolve(await realpath(mirror), id, 'resolve', revision)
-    const file = resolve(root, 'onnx/model.onnx')
-    assert.equal(await realpath(file), file)
-    const bytes = await readFile(file)
-    assert.equal(bytes.length, weightsBytes)
-    assert.equal(createHash('sha256').update(bytes).digest('hex'), weights[id])
+    assert(isNodeImageModel(id))
+    const { revision, dtype } = models[id]
+    const root = await verifiedDirectory(mirror, id, models[id])
     env.allowRemoteModels = false
     env.useFSCache = false
     env.logLevel = LogLevel.NONE
@@ -129,7 +120,8 @@ const run = async (mirror, id) => {
                 elapsedMs += performance.now() - start
                 const metrics = score(sample, pixels.data)
                 if (!round) {
-                    results.push(metrics)
+                    await refineMatte(pixels, sourceAlpha(sample.data), signal, setImmediate)
+                    results.push({ ...metrics, refined: score(sample, pixels.data) })
                 }
             }
             rounds.push({ elapsedMs: Math.round(elapsedMs), peakRssKiB: process.resourceUsage().maxRSS })
@@ -147,7 +139,7 @@ if (modelId) {
     await run(mirror, modelId)
 }
 else {
-    for (const id of Object.keys(weights)) {
+    for (const id of Object.keys(models).filter(isNodeImageModel)) {
         execFileSync(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), mirror, id], { stdio: 'inherit' })
     }
 }

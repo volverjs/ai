@@ -1,4 +1,4 @@
-import type { ComparisonOptions, QueryNormalization, SearchId } from './SemanticSearch'
+import type { ComparisonOptions, QueryNormalization, SearchId } from './SemanticSearch.js'
 
 export const DEFAULT_SEMANTIC_WEIGHT = 0.65
 

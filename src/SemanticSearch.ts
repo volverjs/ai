@@ -1,11 +1,11 @@
-import type { IndexData } from './indexSnapshot'
-import type { Row, Selection } from './searchRecords'
-import type { EmbeddingRequest } from './types'
-import { IndexCache } from './indexCache'
-import { InvalidIndexError, restoreIndex, serializeIndex } from './indexSnapshot'
-import { KeywordIndex } from './keywordIndex'
-import { normalizeQuery, project, topMatches, validateRanking } from './searchRecords'
-import { MAX_EMBEDDING_BATCH_SIZE } from './types'
+import type { IndexData } from './indexSnapshot.js'
+import type { Row, Selection } from './searchRecords.js'
+import type { EmbeddingRequest } from './types/embedding.js'
+import { IndexCache } from './indexCache.js'
+import { InvalidIndexError, restoreIndex, serializeIndex } from './indexSnapshot.js'
+import { KeywordIndex } from './keywordIndex.js'
+import { normalizeQuery, project, topMatches, validateRanking } from './searchRecords.js'
+import { MAX_EMBEDDING_BATCH_SIZE } from './types/embedding.js'
 
 export type SearchId = string | number
 export type SearchResult<T> = { id: SearchId, item: T, score: number }
@@ -21,7 +21,7 @@ export type ImportOptions<T> = UpdateOptions & Selection<T> & { allowUpdates?: b
 export type SearchMode = 'semantic' | 'keyword' | 'hybrid'
 export type QueryNormalization = 'auto' | 'lowercase' | 'preserve'
 export type SearchComparison<T> = Record<SearchMode, SearchResult<T>[]>
-export { DEFAULT_SEMANTIC_WEIGHT } from './searchRecords'
+export { DEFAULT_SEMANTIC_WEIGHT } from './searchRecords.js'
 export type ComparisonOptions = EmbeddingRequest & {
     topK?: number
     minScore?: number

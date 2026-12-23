@@ -2,7 +2,7 @@
 index: 1
 section: Get Started
 title: Remove Background
-description: 'Isolate a subject in the browser and export a transparent image.'
+description: 'Isolate a subject in a browser or Node.js service and export a transparent image.'
 ---
 
 ### Choose a model
@@ -19,7 +19,7 @@ const removeBackground = new RemoveBackground({
 })
 ```
 
-In the [playground](./#/examples/remove-background), choose a photo, then run one model. Inspect the edges against black and white. For a comparison, run the other model on the same photo. Switch between the two PNGs without running inference again. Replacing or clearing the photo discards both results. Captioning is a separate experiment and never runs automatically.
+In the [playground](./#/examples/remove-background), choose a photo and run one model. Inspect the edges against black and white. For products and vehicles, turn on **Refine edges** and run the same model again. The switch alone never starts a download or inference. Once you have both PNGs, toggle between them instantly. You can also run the other model. Replacing or clearing the photo discards all cached versions. Captioning is a separate experiment and never runs automatically.
 
 ### Process an image
 
@@ -41,6 +41,26 @@ const previewURL = URL.createObjectURL(result.output)
 ```
 
 Call `URL.revokeObjectURL(previewURL)` when you discard the preview. The model's mask multiplies the original alpha. A transparent pixel cannot become opaque. This does not guarantee that the model will keep every translucent detail.
+
+### Refine edges in the browser
+
+In 0.5, use `refineEdges: true` on a prediction for hard-edged objects. The Web Worker uses colors from the original image to reduce halos and background color spill. It needs no additional model and does not send the image to a server. The downloaded blob and bound canvas use the same refined pixels before encoding. The option defaults to `false` and does not change other requests sharing the same worker.
+
+```typescript
+const cutout = await removeBackground.predict('/photos/product.jpg', { refineEdges: true })
+```
+
+In Vue, pass the flag when setting up the prediction or starting a batch:
+
+```typescript
+import { useRemoveBackground } from '@volverjs/ai/vue'
+
+const products = useRemoveBackground({ model: 'BritishWerewolf/U-2-Netp' })
+const { resultUrl, execute } = products.predict(undefined, { immediate: false, refineEdges: true })
+// Call execute(file) from the file selection handler.
+```
+
+The filter adds a CPU pass and about one byte per source pixel plus bounded working buffers. It periodically yields so cancellation messages can stop the pass before encoding. It can restore small reflections but also close an opening that the model missed. Compare both versions for small gaps and skip refinement for fine hair, fur or translucent subjects.
 
 ### Process a batch
 
@@ -69,6 +89,65 @@ In Vue, call `const { predictBatch } = useRemoveBackground({ model: 'BritishWere
 **Limits per image:** 25 MiB of encoded data, 16,777,216 decoded pixels and 8,192 pixels per side. The browser may allocate the decoded bitmap before dimensions are known. The model's resized input must have between 1 and 2,048 pixels on each side. Crop extreme panoramas if the processor cannot meet this limit. File inputs use temporary blob URLs, so the worker must be allowed to fetch `blob:` URLs.
 
 Batches never bind or paint a canvas, even when the instance owns one. Concurrent calls to `predict` still receive independent blobs, but each worker now processes just one image at a time. `Promise.all` still retains your inputs and results. Use the iterator for large collections.
+
+### Run on a Node server
+
+Use `@volverjs/ai/node` in a Node.js process, not the browser entry, Vue, an edge isolate or a static renderer. This entry requires 0.5.0 or later. The package is ESM. Use Node 22.13 or later in the 22 line, or Node 24 and above. Keep the package and its native dependencies external in server bundlers so that the child entry and native binaries stay on disk.
+
+Install the server-only peers alongside a build that exports `./node`:
+
+```bash
+ONNXRUNTIME_NODE_INSTALL=skip pnpm add @huggingface/transformers@4.3.2 sharp@0.35.6
+```
+
+The install flag skips optional ONNX downloads such as CUDA. CPU inference still requires the platform binaries for Sharp and ONNX Runtime Node. Check support for the deployment OS, architecture and C library before shipping. The browser package needs neither peer.
+
+**Local model layout.** Set `modelPath` to a server-controlled directory (default `./models`, resolved at construction). Under it, create `<model>/resolve/<revision>/` for each model you use:
+
+| Model | Revision | Use |
+| --- | --- | --- |
+| [Xenova/modnet](https://huggingface.co/Xenova/modnet/tree/fa2fa546052fba4c08921230a26cc69a333fca12) | `fa2fa546052fba4c08921230a26cc69a333fca12` | Portraits, default |
+| [BritishWerewolf/U-2-Netp](https://huggingface.co/BritishWerewolf/U-2-Netp/tree/7112208dbac3a3642496c8d54e2f0f9bb3dc1dc8) | `7112208dbac3a3642496c8d54e2f0f9bb3dc1dc8` | Objects and pets |
+
+Copy `config.json`, `preprocessor_config.json` and `onnx/model.onnx` from the exact revision. Preserve the bytes, including JSON whitespace, and use the actual weights, not Git LFS pointers. The loader checks paths, sizes and SHA-256 digests before loading. Missing or changed assets fail locally. Do not use symlinks inside the mirror, mount it read-only and never derive the model or directory from request input. Review model licenses separately.
+
+```typescript
+import { RemoveBackground } from '@volverjs/ai/node'
+
+const remover = new RemoveBackground({
+    modelPath: './models',
+    model: 'BritishWerewolf/U-2-Netp',
+    maxPending: 4,
+    timeoutMs: 120000,
+})
+
+// Call once at startup, not in every request handler.
+await remover.init()
+
+async function cutout(input: Uint8Array, signal: AbortSignal) {
+    const { output } = await remover.predict(input, { type: 'image/webp', quality: 0.9, refineEdges: true, signal })
+    return output
+}
+
+async function batch(files: Iterable<Uint8Array>, save: (index: number, png: Uint8Array) => Promise<void>) {
+    for await (const { index, output } of remover.predictBatch(files, { refineEdges: true })) {
+        await save(index, output)
+    }
+}
+
+// Call on service shutdown.
+async function shutdown() {
+    await remover.terminate()
+}
+```
+
+- **Input:** a single encoded PNG, JPEG or WebP as a `Buffer` or `Uint8Array`. No URLs, filesystem paths, SVGs, animated PNGs or animated WebP files. Enforce the 25 MiB upload limit before buffering in your HTTP framework. The runtime also checks decoded dimensions and model aspect ratio. It applies EXIF orientation before inference.
+- **Output:** `{ status: 'result', key, output }` with `output` a Node `Buffer`. Default PNG; WebP accepts `quality` from 0 to 1 (default 0.8). Batch items also include `index`. The iterator stops at the first failure and does not retain previous results. Review the edges before using the cutout. Removing a background is not a privacy or redaction guarantee.
+- **Edge refinement:** set `refineEdges: true` on `predict` or `predictBatch` for opaque products with hard contours. This optional CPU pass uses nearby foreground and background colors in the full-resolution image to sharpen the mask and reduce color spill. It needs no additional model. It runs in the same child and counts towards the request timeout. Scratch space is about one byte per pixel plus a small column buffer and a bounded queue. Omit the option or pass `false` for the original output.
+- **Limits:** refinement leaves pixels with existing source transparency on the original compositing path. It can close small uncertain regions enclosed by foreground, such as a highlight, but can also close a real gap the model did not recognize as background. It cannot reliably recover missing details. Inspect a PNG on contrasting backgrounds before enabling it for a catalog. Prefer the default for hair, fur, glass and soft edges.
+- **Ownership:** construction does not spawn a process. The first `init()` or `predict()` starts one native CPU child per instance. Concurrent requests share initialization. `ready` indicates that the child is initialized. `terminate()` rejects outstanding work, waits for process exit and permanently closes the instance. It is safe to call twice.
+- **Load:** each instance processes one image at a time in submission order. `maxPending` (1 to 16, default 4) counts active and queued images. More than 64 MiB of admitted compressed input or exceeding the count returns `ERR_AI_BUSY`. This is not a bound on total memory: model weights, decoded images, output and IPC buffers also consume memory. Use a single application-owned instance per model, not one per upload.
+- **Failure:** aborting rejects that caller immediately. A queued image is removed; an active native operation may still finish and keeps its slot until the child replies. `timeoutMs` applies separately to initialization and each dispatched image, not time spent waiting in the queue. A timeout or process failure closes the child. Jobs waiting behind a failed image reject with `ERR_AI_NOT_STARTED`; no request is replayed automatically. A new explicit call can restart the child. An invalid image alone does not close a healthy session.
 
 ### Canvas
 
