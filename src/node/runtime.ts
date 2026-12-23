@@ -28,7 +28,7 @@ const maxBytes = 64 * 1024 * 1024
 export abstract class ModelRuntime {
     readonly #options: Required<RuntimeOptions> & { model: Model }
     readonly #lifetime = new AbortController()
-    readonly #waiters = new Set<(error?: unknown) => void>()
+    readonly #waiters = new Set<(error?: Error) => void>()
     readonly #jobs = new Map<string, Job>()
     #child?: ChildProcess
     #closing = false
@@ -63,17 +63,18 @@ export abstract class ModelRuntime {
         if (!this.ready) {
             await new Promise<void>((resolve, reject) => {
                 let listener: ReturnType<typeof addAbortListener> | undefined
-                const finish = (error?: unknown) => {
+                const finish = (error?: Error) => {
                     this.#waiters.delete(finish)
                     listener?.[Symbol.dispose]()
-                    if (error === undefined) {
-                        resolve()
-                    }
-                    else {
+                    if (error) {
                         reject(error)
                     }
+                    else {
+                        resolve()
+                    }
                 }
-                listener = signal && addAbortListener(signal, () => finish(signal.reason))
+                // The caller's abort reason can be any value. Re-throw it via throwIfAborted after the wait.
+                listener = signal && addAbortListener(signal, () => finish())
                 this.#waiters.add(finish)
                 this.#start()
             })
@@ -226,7 +227,8 @@ export abstract class ModelRuntime {
         this.#pump()
     }
 
-    #stop(error: unknown) {
+    #stop(reason: unknown) {
+        const error = reason instanceof Error ? reason : new Error('Inference process failed', { cause: reason })
         clearTimeout(this.#timer)
         const child = this.#child
         this.#child = undefined

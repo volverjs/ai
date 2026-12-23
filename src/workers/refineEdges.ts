@@ -82,6 +82,16 @@ const isHighlight = (data: Uint8ClampedArray, palette: Uint8Array, queue: Uint32
     return total >= 124 * size && weak * 3 <= size * 2 && fg * 4 >= weak * 3
 }
 
+const markPocket = (data: Uint8ClampedArray, seeds: Uint8Array, queue: Uint32Array, size: number, fill: boolean) => {
+    for (let j = 0; j < size; j++) {
+        const i = queue[j]
+        seeds[i] = fill ? skip : visited
+        if (fill) {
+            data[4 * i + 3] = 255
+        }
+    }
+}
+
 // Only close small regions bounded by solid foreground, never a path to the frame or a background seed.
 const closePocket = (pixels: Pixels, seeds: Uint8Array, palette: Uint8Array, queue: Uint32Array, start: number) => {
     const { width, data } = pixels
@@ -107,14 +117,7 @@ const closePocket = (pixels: Pixels, seeds: Uint8Array, palette: Uint8Array, que
             queue[size++] = n
         }
     }
-    const fill = closed && isHighlight(data, palette, queue, size)
-    for (let j = 0; j < size; j++) {
-        const i = queue[j]
-        seeds[i] = fill ? skip : visited
-        if (fill) {
-            data[4 * i + 3] = 255
-        }
-    }
+    markPocket(data, seeds, queue, size, closed && isHighlight(data, palette, queue, size))
 }
 
 const clamp = (x: number) => Math.min(1, Math.max(0, x))
@@ -179,20 +182,7 @@ export const refineMatte = async (pixels: Pixels, seeds: Uint8Array, signal: Abo
             columns[col + 3] += sign
         }
     }
-    for (let y = 0; y < Math.min(radius, height); y++) {
-        row(y, 1)
-    }
-    for (let y = 0; y < height; y++) {
-        if (y % 64 === 0) {
-            await pause()
-            signal.throwIfAborted()
-        }
-        if (y + radius < height) {
-            row(y + radius, 1)
-        }
-        if (y > radius) {
-            row(y - radius - 1, -1)
-        }
+    const refineRow = (y: number) => {
         sums.fill(0)
         for (let x = -radius; x < width; x++) {
             const left = (x - radius - 1) * 8
@@ -211,5 +201,21 @@ export const refineMatte = async (pixels: Pixels, seeds: Uint8Array, signal: Abo
                 refinePixel(data, 4 * i, sums)
             }
         }
+    }
+    for (let y = 0; y < Math.min(radius, height); y++) {
+        row(y, 1)
+    }
+    for (let y = 0; y < height; y++) {
+        if (y % 64 === 0) {
+            await pause()
+            signal.throwIfAborted()
+        }
+        if (y + radius < height) {
+            row(y + radius, 1)
+        }
+        if (y > radius) {
+            row(y - radius - 1, -1)
+        }
+        refineRow(y)
     }
 }

@@ -97,6 +97,13 @@ it('attenuates frequencies above the output Nyquist limit instead of folding the
     expect(pcm.slice(16, -16).every(sample => Math.abs(sample) < 0.01)).toBe(true)
 })
 
+it('counts empty metadata chunks toward the 1024-chunk limit', () => {
+    const empty = chunk('JUNK', Buffer.alloc(0))
+    const metadata = Array.from<Buffer>({ length: 1022 }).fill(empty)
+    expect(parseWave(wave(...metadata, format(), payload)).data).toEqual(payload.subarray(8))
+    expect(() => parseWave(wave(...metadata, empty, format(), payload))).toThrow('Invalid WAV chunk header')
+})
+
 it('rejects unsupported codecs, invalid frame counts, ambiguous or overflowing WAV chunks', () => {
     const huge = Buffer.from(payload)
     huge.writeUInt32LE(0xFFFFFFFF, 4)
@@ -116,7 +123,6 @@ it('rejects unsupported codecs, invalid frame counts, ambiguous or overflowing W
         wave(format(8000), chunk('data', Buffer.alloc(8000 * 300 * 2 + 2))),
         wave(format(), payload, Buffer.alloc(7)),
         wave(format(), payload, chunk('JUNK', Buffer.alloc(1)).subarray(0, -1)),
-        wave(...Array.from<Buffer>({ length: 1024 }).fill(chunk('JUNK', Buffer.alloc(0))), format(), payload),
     ]
     for (const offset of [4, 8, 20, 28, 32, 34]) {
         const bytes = wave(format(), payload)

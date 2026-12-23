@@ -3,7 +3,7 @@ The [MIT license](LICENSE) covers the library code. The bundled components below
 
 ## Node.js inference
 
-The optional Node.js entry uses [Transformers.js](https://github.com/huggingface/transformers.js) for translation, embeddings and background removal, and [Sharp](https://sharp.pixelplumbing.com/) for image processing. Both are Apache 2.0 dependencies supplied by the server application. Their native dependencies include libvips and ONNX Runtime Node. These dependencies and their binaries are not bundled in this package. Review their notices and model terms when distributing a server image.
+The optional Node.js entry uses [Transformers.js](https://github.com/huggingface/transformers.js) for translation, embeddings, transcription and background removal, and [Sharp](https://sharp.pixelplumbing.com/) for image processing. Both are Apache 2.0 dependencies supplied by the server application. The Node.js build bundles neither library nor their native dependencies, which include libvips and ONNX Runtime Node. Review their notices and model terms when distributing a server image.
 
 ## ONNX Runtime
 

@@ -46,8 +46,11 @@ export const parseWave = (input: Buffer): Wave => {
     }
     let info: ReturnType<typeof format> | undefined
     let data: Buffer | undefined
-    for (let offset = 12, chunks = 0; offset < input.length; chunks++) {
-        if (chunks >= 1024 || offset + 8 > input.length) {
+    let offset = 12
+    let chunks = 0
+    while (offset < input.length) {
+        chunks++
+        if (chunks > 1024 || offset + 8 > input.length) {
             throw new RangeError('Invalid WAV chunk header')
         }
         const name = input.toString('latin1', offset, offset + 4)

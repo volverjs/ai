@@ -57,6 +57,16 @@ const repetitive = (text: string) => {
     return false
 }
 
+const appendCues = (output: Transcript, part: Transcript, start: number, end: number) => {
+    for (const cue of part.segments) {
+        const begin = start / rate + cue.start
+        const finish = Math.min(end / rate, start / rate + cue.end)
+        if (Math.round(finish * 1000) > Math.round(begin * 1000)) {
+            output.segments.push({ ...cue, start: begin, end: finish })
+        }
+    }
+}
+
 export const transcribeRecording = async (recognize: AutomaticSpeechRecognitionPipeline, samples: Float32Array, language: string, signal: AbortSignal) => {
     const output: Transcript = { language, duration: samples.length / rate, text: '', segments: [] }
     const text: string[] = []
@@ -82,13 +92,7 @@ export const transcribeRecording = async (recognize: AutomaticSpeechRecognitionP
         if (part.text) {
             text.push(part.text)
         }
-        for (const cue of part.segments) {
-            const begin = start / rate + cue.start
-            const finish = Math.min(end / rate, start / rate + cue.end)
-            if (Math.round(finish * 1000) > Math.round(begin * 1000)) {
-                output.segments.push({ ...cue, start: begin, end: finish })
-            }
-        }
+        appendCues(output, part, start, end)
     }
     output.text = text.join(' ')
     return output

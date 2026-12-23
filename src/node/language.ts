@@ -69,9 +69,10 @@ export class LanguageDetector {
         }
     }
 
-    async terminate() {
+    terminate() {
         this.#lifetime.abort(new DOMException('Language detector terminated', 'InvalidStateError'))
         this.#detect = undefined
+        return Promise.resolve()
     }
 }
 

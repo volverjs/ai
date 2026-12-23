@@ -89,6 +89,7 @@ it('bounds media inputs, rejects paths and checks languages before starting eith
     for (const pcm of [new Float32Array(), new Float32Array(2), new Float32Array([Number.NaN]), new Float32Array([Infinity]), new Float32Array([2]), new Float32Array(4800001)]) {
         await expect(speech.transcribe(pcm, { language: 'en' })).rejects.toThrow()
     }
+    await expect(speech.transcribe(new Float32Array([0.1, 2]), { language: 'en' })).rejects.toThrow('index 1')
     const pcm = new Float32Array([1])
     for (const language of ['', 'auto', 'und', 'zz']) {
         await expect(speech.transcribe(pcm, { language })).rejects.toThrow(RangeError)
@@ -451,6 +452,26 @@ it('rejects a linked model directory and a modified processor configuration befo
     finally {
         await rm(root, { recursive: true, force: true })
     }
+})
+
+it.each([undefined, 'failed'])('rejects startup when the launcher throws a non-Error value (%s)', async (reason) => {
+    const r = new RemoveBackground()
+    fork.mockImplementationOnce(() => {
+        throw reason
+    })
+    await expect(r.init()).rejects.toBeInstanceOf(Error)
+    expect(r.ready).toBe(false)
+    await r.terminate()
+})
+
+it('preserves a caller-defined abort reason while waiting for startup', async () => {
+    const r = new RemoveBackground()
+    const controller = new AbortController()
+    const pending = r.init({ signal: controller.signal })
+    const reason = { cancelled: true }
+    controller.abort(reason)
+    await expect(pending).rejects.toBe(reason)
+    await r.terminate()
 })
 
 it('shares startup, snapshots only the input view and runs one job at a time', async () => {

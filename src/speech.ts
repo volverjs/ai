@@ -25,10 +25,10 @@ export const checkSamples = (samples: Float32Array, normalized = false) => {
     for (let i = 0; i < samples.length; i++) {
         const sample = samples[i]
         if (!Number.isFinite(sample)) {
-            throw new TypeError('Audio samples must be finite')
+            throw new TypeError(`Audio sample at index ${i} must be finite`)
         }
         if (normalized && Math.abs(sample) > 1) {
-            throw new RangeError('Provide normalized samples between -1 and 1')
+            throw new RangeError(`Audio sample at index ${i} must be normalized between -1 and 1`)
         }
         if (sample !== 0) {
             audible = true

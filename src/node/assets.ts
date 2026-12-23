@@ -74,6 +74,24 @@ export const isNodeEmbeddingModel = (id: unknown): id is NodeEmbeddingModel => t
 
 export const isNodeTranslationModel = (id: unknown): id is NodeTranslationModel => typeof id === 'string' && Object.hasOwn(translations, id)
 
+const metadataLimits = new Map([['tokenizer.json', 17_082_913], ['tokenizer_config.json', 282_683]])
+
+const verifyFile = async (directory: string, name: string, digest: string, limit: number) => {
+    const path = join(directory, name)
+    const info = await lstat(path)
+    if (!info.isFile() || await realpath(path) !== path || info.size > limit) {
+        throw new Error(`Invalid model file: ${name}`)
+    }
+    const hash = createHash('sha256')
+    for await (const chunk of createReadStream(path)) {
+        hash.update(chunk)
+    }
+    if (hash.digest('hex') !== digest) {
+        throw new Error(`Unexpected model digest: ${name}`)
+    }
+    return info.size
+}
+
 export const verifiedDirectory = async (mirror: string, id: NodeModel, model: { revision: string, weightsBytes: number }) => {
     const directory = join(await realpath(mirror), id, 'resolve', model.revision)
     if (await realpath(directory) !== directory) {
@@ -85,22 +103,10 @@ export const verifiedDirectory = async (mirror: string, id: NodeModel, model: { 
     }
     let remaining = model.weightsBytes
     for (const [name, digest] of Object.entries(manifests[id])) {
-        const path = join(directory, name)
-        const info = await lstat(path)
         const weights = name.endsWith('.onnx')
-        const limit = name === 'tokenizer.json' ? 17_082_913 : name === 'tokenizer_config.json' ? 282_683 : 4096
-        if (!info.isFile() || await realpath(path) !== path || info.size > (weights ? remaining : limit)) {
-            throw new Error(`Invalid model file: ${name}`)
-        }
+        const size = await verifyFile(directory, name, digest, weights ? remaining : metadataLimits.get(name) ?? 4096)
         if (weights) {
-            remaining -= info.size
-        }
-        const hash = createHash('sha256')
-        for await (const chunk of createReadStream(path)) {
-            hash.update(chunk)
-        }
-        if (hash.digest('hex') !== digest) {
-            throw new Error(`Unexpected model digest: ${name}`)
+            remaining -= size
         }
     }
     if (remaining !== 0) {

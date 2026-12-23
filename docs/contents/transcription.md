@@ -99,7 +99,7 @@ const speech = new Transcription({
 
 async function transcribeClip(input: Uint8Array | Float32Array, signal: AbortSignal) {
     const { output } = await speech.transcribe(input, { language: 'en-US', signal })
-    return { text: output.text, duration: output.duration, subtitles: formatTranscript(output, 'srt') }
+    return { ...output, subtitles: formatTranscript(output, 'srt') }
 }
 
 async function shutdown() {
