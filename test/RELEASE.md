@@ -1,5 +1,64 @@
 # Release checks
 
+## 0.6.0: Document reader
+
+Run `pnpm build` and `pnpm test:package`. Before installing any native peer the consumer exercises the CLI and the real PDFium WASM from the locked development package, including page rotation, bounding boxes, cancellation, corrupted assets, missing OCR, malformed input and a 101-page file. No PDF engine binary or document fixture belongs in the tarball.
+
+For the [playground](../docs/contents/documents.md), test a mixed PDF with a digital page, an English image-only page, a rotated page and a blank page. Check text-only, automatic and forced OCR. Compare word boxes with the visible page, navigate while editing, cancel an active read, retry, clear the document and check that approvals and download URLs do not survive a replacement. For the offline browser consumer, add `pdfium.wasm` and `ocr/` to the trusted model root, select the local PDF and choose **Test PDF**. Test encrypted and invalid PDFs separately.
+
+At 320, 360, 390, 1,024 and 1,440 CSS pixels, check the header and preview toolbar for clipping. With an A4 portrait page, the editable text area should fill its wrapper. Check zoom, double-click, dragging, touch scrolling, keyboard panning, fit to width, full-screen navigation and Escape. Zooming or opening the preview must not start a PDF worker or invalidate the draft. Changing pages must reset the scroll position while preserving each edited draft.
+
+### Document playground checks
+
+On 2026-12-23, Chrome 158 on macOS displayed the development build at widths of 320, 360, 390, 1,024, 1,280 and 1,440 CSS pixels. The version label was hidden at 320 px. At 1,440 px the A4 OCR editor and its wrapper both measured 698 px high. The same canvas survived opening and closing the full-screen dialog. Zoom, panning and box visibility did not start new workers. Tested keyboard focus, draft retention, cancellation and a jump to page 100. Narrow desktop viewports are not device tests.
+
+On the physical Galaxy S10 (Android 12, Chrome 159, 411 by 699 CSS pixels, DPR 2.625), a USB loopback harness supplied synthetic PDFs at file selection and served verified local assets with HTTP caching disabled. The observer counted worker lifetimes and compared normalized readings with the references on the phone. The A4 native page and its image-only copy both matched, with 58 boxes each. The median time from worker creation to result over five reads each was 489 ms for embedded text and 4,388 ms for Italian OCR. Cancelling an OCR pass after about 582 ms preserved the previous page, and retry succeeded. A mixed document included an English scan, a rotated page and a blank page. The 100-page text PDF returned every page in order (median 432.5 ms, 95th percentile 468 ms), followed by a direct jump to page 90. All 116 workers terminated, including the cancelled request. No horizontal layout overflow or clipped labels were measured in 257 sampled states. The synthetic input adapter did not test the Android file picker.
+
+The phone's Chrome renderer RSS was sampled 1,814 times at a median interval of 517 ms. Median RSS before reading was 177.3 MiB. Sampled peaks were 446.7 MiB during A4 OCR and 330.3 MiB during the sequential 100-page test. Median RSS 10 to 15 seconds after clearing the final document was 199.4 MiB. The page selector reopens the PDF, so reads include worker startup and local asset transfer. Sampling can miss transient peaks; this is neither total device memory nor proof of leak-free operation.
+
+On macOS ARM64 with Node 24.15.0, iterating the same 100-page synthetic A4 file in a single `read` call with previews used one child process. The consumer checked and discarded each page instead of building an array. A system sampler captured 57 readings (median interval 227 ms): parent and child RSS peaked separately at 200.9 and 218.9 MiB. The highest simultaneous sum was 414.9 MiB, which can count shared pages twice. The child exited at the last page. The parent reported 46.3 MiB before the run and 42.9 MiB four seconds later. A forced request timeout, cancellation during a separate OCR read and a successful explicit retry also passed. This measures the desktop Node API, not browser memory or a 100-page image-only workload.
+
+### OCR accuracy
+
+After `pnpm build`, run `pnpm bench:ocr /trusted/models /private/photographs it` (or `en`) with Sharp installed and the corresponding OCR assets. Use one private directory per language and condition. Pair each `page.jpg`, `page.png` or `page.webp` with `page.jpg.txt`, `page.png.txt` or `page.webp.txt` containing its independently transcribed UTF-8 reference. Limit each normalized reference and reading to 10,000 UTF-16 code units. Use nonempty reference pages and the same orientation as the inputs. The command reports aggregate edit counts and error rates per Unicode code point and per whitespace-delimited word, after NFC and whitespace normalization. It preserves case, punctuation, accents and digits. It does not report page content or file names.
+
+Keep authorized photographs, references and results outside the repository. Include varied layouts, lighting, perspective, device resolutions and printed type sizes. Report sample counts, separate clean scans from photos and reserve a held-out set. A synthetic pass is not an estimate of real document accuracy.
+
+#### Camera samples, 2026-12-23
+
+Source: Jean-Christophe Burie, Joseph Chazalon, Mickaël Coustaty, Sébastien Eskenazi, Muhammad Muzzamil Luqman, Maroua Mehri, Nibal Nayef, Jean-Marc Ogier, Sophea Prum and Marçal Rusinol, *ICDAR2015 Competition on Smartphone Document Capture and OCR (SmartDoc)*, ICDAR 2015. [Challenge 1, release v2.0.0](https://github.com/jchazalon/smartdoc15-ch1-dataset/releases/tag/v2.0.0), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Verify `models.tar.gz` and `frames.tar.gz` against `sha256.chksum`. This test does not use SmartDoc-QA or Challenge 2. Challenge 1 provides geometry, not OCR transcripts. We transcribed one printed region per source from the edited originals before running OCR. No training or fine-tuning used the images.
+
+Use the following rectangles in `02-edited` pixels (2,481 by 3,507, left/top inclusive, right/bottom exclusive). Keep printed line-end hyphens, exclude decorative bullets and use `F1` for the subscript. Twelve source pages are English; only `patent001` is Italian.
+
+| Source | Left, top, right, bottom |
+| --- | --- |
+| datasheet002 | 65, 1024, 975, 1385 |
+| datasheet003 | 1220, 470, 2390, 1128 |
+| letter001 | 340, 2170, 2240, 2496 |
+| letter003 | 225, 2050, 2300, 2203 |
+| letter004 | 272, 1675, 1934, 1944 |
+| magazine003 | 180, 240, 2290, 974 |
+| magazine005 | 14, 1404, 1240, 1600 |
+| paper001 | 90, 250, 2310, 700 |
+| paper002 | 100, 430, 2320, 810 |
+| paper003 | 90, 530, 2310, 855 |
+| paper005 | 80, 435, 2340, 835 |
+| tax004 | 773, 4, 1850, 118 |
+| patent001 | 270, 2426, 1277, 2746 |
+
+For each source and each of five backgrounds, keep frames with all four corners inside the 1,920 by 1,080 image. Rank by the largest ratio of longer to shorter opposite sides. In each extreme quartile (round the count down) take the largest projected page by area. Use the annotated corners and a bicubic perspective transform into the original rectangle. For `04-corrected-nexus` stills scale the rectangle to 1,626 by 2,300 and round its edges. Save all crops as PNG. Run `bench:ocr` per language using Node 24.15.0 on macOS ARM64, `auto` layout and the pinned dictionaries. Sum edit counts before dividing by the total reference length.
+
+| Source | Regions | Character edits / reference | Word edits / reference |
+| --- | ---: | ---: | ---: |
+| Edited originals | 13 | 9 / 1,759 (0.51%) | 6 / 276 (2.17%) |
+| Rectified Nexus 7 stills | 13 | 54 / 1,759 (3.07%) | 18 / 276 (6.52%) |
+| Less oblique video frames | 65 | 5,878 / 8,795 (66.83%) | 1,223 / 1,380 (88.62%) |
+| More oblique video frames | 65 | 6,037 / 8,795 (68.64%) | 1,252 / 1,380 (90.72%) |
+
+The 130 frames had 67.74% character error and 89.67% word error overall. Within each source, ordering the ten crops by grayscale standard deviation gave 87.78% character error on the two lowest-contrast crops and 71.32% on the two highest. These overlapping subsets are not additional samples. Blur, occlusion, layout and framing also vary. The stills can include imperfect crops. Do not infer a causal effect of resolution or perspective alone.
+
+Use a focused still rather than a preview frame where possible. These are repeated regions from one capture device, not independent full pages or a representative accuracy estimate for Italian. A held-out full-page set with multiple capture devices and more Italian originals is still needed. Do not automatically approve a recognized field based on these results.
+
 ## 0.5.0: Node inference and detection
 
 Run `pnpm build` then `pnpm test:package` on Node 22 and 24. The offline consumer checks browser and Vue before linking native peers. It verifies that the Node entry loads without those peers, reports them missing on `init()`, type-checks with NodeNext without DOM types, and fails closed on a missing local mirror after linking the peers. Vitest uses a controlled child process to cover admission limits, aborts, ordering, timeouts, crashes, retry and shutdown.

@@ -130,3 +130,11 @@ All notable changes to this project will be documented in this file.
 ### Changed
 
 - The offline search builder now checks the pinned tokenizer, configuration and weights for both MiniLM models. Split long records before encoding: each projected text must fit in 16 KiB of UTF-8. Choose a private output directory on a filesystem that supports hard links.
+
+## 0.6.0 - 2026-12-24
+
+### Added
+
+- Read local PDF files page by page in browsers and Node.js. Extract embedded text, optionally recognize scans in Italian or English, and inspect text sources, word boxes and page previews.
+- Review one page at a time with `useDocumentReader` in Vue. In the document playground, zoom in on the original, switch pages without losing edits and export approved text without uploading the PDF.
+- Install pinned PDFium, OCR and Node model assets with `volver-ai models install` and check them offline with `volver-ai models verify`. Inference on Node still makes no model downloads.
