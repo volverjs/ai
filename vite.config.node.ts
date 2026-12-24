@@ -13,12 +13,14 @@ export default defineConfig({
             entry: {
                 index: resolve(import.meta.dirname, 'src/node/index.ts'),
                 worker: resolve(import.meta.dirname, 'src/node/worker.ts'),
+                pdf: resolve(import.meta.dirname, 'src/node/pdf.ts'),
+                cli: resolve(import.meta.dirname, 'src/node/cli.ts'),
             },
             fileName: (_format, name) => `${name}.js`,
         },
         rolldownOptions: {
             platform: 'node',
-            external: [/^node:/, 'crypto', 'fs', 'path', '@huggingface/transformers', 'sharp'],
+            external: [/^node:/, 'crypto', 'fs', 'path', 'module', 'url', '@huggingface/transformers', 'sharp'],
         },
     },
 })

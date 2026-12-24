@@ -1,0 +1,32 @@
+diff --git a/dist/index.browser.js b/dist/index.browser.js
+index 61b00c83f06989fb09789e9c871d531da80e8e58..4e9705a702db3ac7f0e2e1741fcd13c7bfcba692 100644
+--- a/dist/index.browser.js
++++ b/dist/index.browser.js
+@@ -540,8 +540,7 @@ function findWasmBinary() {
+     }
+     return f;
+   }
+-  if (ENVIRONMENT_IS_SHELL)
+-    return 'pdfium.wasm';
+-  // Use bundler-friendly `new URL(..., import.meta.url)` pattern; works in browsers too.
+-  return new URL('pdfium.wasm', import.meta.url).href;
++  // Only accept the caller's verified binary, never an inlined or implicit URL.
++  if (!wasmBinary) throw new Error('Missing PDFium binary');
++  return 'pdfium.wasm';
+ }
+diff --git a/dist/index.js b/dist/index.js
+index f74f977941fc6306561cc50363eccb201d10a0c7..afab41bc75e959fed329643d41293393a67ad9b8 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -603,8 +603,7 @@ function findWasmBinary() {
+     }
+     return f;
+   }
+-  if (ENVIRONMENT_IS_SHELL)
+-    return 'pdfium.wasm';
+-  // Use bundler-friendly `new URL(..., import.meta.url)` pattern; works in browsers too.
+-  return new URL('pdfium.wasm', import.meta.url).href;
++  // Only accept the caller's verified binary, never an inlined or implicit URL.
++  if (!wasmBinary) throw new Error('Missing PDFium binary');
++  return 'pdfium.wasm';
+ }

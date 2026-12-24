@@ -1,4 +1,5 @@
 export * from './useCamera'
+export * from './useDocumentReader'
 export * from './useEmbedding'
 export * from './useLanguageDetector'
 export * from './useOcr'
