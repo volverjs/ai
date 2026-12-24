@@ -39,7 +39,10 @@ const main = async () => {
     }
 }
 
-main().catch(() => {
+try {
+    await main()
+}
+catch {
     process.stderr.write(`Model command failed. Check the ID, permissions and asset integrity. Existing files are never replaced.\n${usage}`)
     process.exitCode = 1
-})
+}

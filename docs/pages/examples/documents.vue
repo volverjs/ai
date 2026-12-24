@@ -73,7 +73,8 @@ const show = async (page: number) => {
         <PjHeader section="Examples" title="Read a PDF" description="Compare the extracted text with the original page. Your PDF stays on this device." />
         <div class="flex flex-col gap-md">
             <div class="flex flex-wrap gap-sm items-center">
-                <input ref="input" type="file" name="pdf" accept="application/pdf,.pdf" hidden @change="select">
+                <label for="pdf-file" hidden>Local PDF file</label>
+                <input id="pdf-file" ref="input" type="file" name="pdf" accept="application/pdf,.pdf" hidden @change="select">
                 <VvButton v-if="!file" label="Choose PDF" icon="upload" modifiers="secondary" @click="input?.click()" />
                 <template v-else>
                     <strong class="pdf-name">{{ file.name }}</strong>

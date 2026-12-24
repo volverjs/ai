@@ -88,5 +88,5 @@ export const usePdfViewport = (viewport: Ref<HTMLElement | undefined>, page: () 
         stop()
         window.removeEventListener('blur', release)
     })
-    return { zoom, maxZoom: steps[steps.length - 1], change, fit, start, move, stop, keydown }
+    return { zoom, maxZoom: steps.at(-1)!, change, fit, start, move, stop, keydown }
 }

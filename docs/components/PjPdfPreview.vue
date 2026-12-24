@@ -72,33 +72,30 @@ watch([() => props.page, canvas, boxes], ([page, el]) => {
         <Teleport v-if="target" :to="target" :disabled="!expanded">
             <div class="pdf-viewer flex flex-col min-w-0" :class="{ 'h-full': expanded }">
                 <div class="pdf-toolbar flex flex-wrap items-center justify-between bg-surface-2">
-                    <div ref="navigation" class="pdf-controls flex items-center" role="group" aria-label="Page navigation">
+                    <fieldset ref="navigation" class="pdf-controls flex items-center" aria-label="Page navigation">
                         <VvButton icon="chevron-left" title="Previous page" aria-label="Previous page" modifiers="action-quiet" :aria-disabled="busy || page.number === 1" @click="navigate(page.number - 1)" />
                         <VvSelect name="pdf-page" aria-label="Go to page" class="pdf-pages mb-0" :model-value="page.number" :options="pages" :disabled="busy || page.pageCount === 1" @update:model-value="navigate" />
                         <VvButton icon="chevron-right" title="Next page" aria-label="Next page" modifiers="action-quiet" :aria-disabled="busy || page.number === page.pageCount" @click="navigate(page.number + 1)" />
                         <VvButton :label="boxes ? 'Hide boxes' : 'Show boxes'" :pressed="boxes" :disabled="!page.blocks.length" modifiers="action-quiet" @click="boxes = !boxes" />
-                    </div>
-                    <div class="pdf-controls flex items-center" role="group" aria-label="Preview zoom">
+                    </fieldset>
+                    <fieldset class="pdf-controls flex items-center" aria-label="Preview zoom">
                         <VvButton icon="zoom-out" title="Zoom out" aria-label="Zoom out" modifiers="action-quiet" :aria-disabled="zoom === 100" @click="change(-1)" />
                         <output class="text-14" aria-label="Zoom relative to page width">{{ zoom }}%</output>
                         <VvButton icon="zoom-in" title="Zoom in" aria-label="Zoom in" modifiers="action-quiet" :aria-disabled="zoom === maxZoom" @click="change(1)" />
                         <VvButton label="Fit width" modifiers="action-quiet" @click="fit" />
                         <VvButton v-if="!expanded" ref="expandButton" icon="maximize" title="Full screen" aria-label="Full screen" modifiers="action-quiet" @click="expanded = true" />
-                    </div>
+                    </fieldset>
                 </div>
                 <VvAlert v-if="expanded && error" modifiers="danger" :title="error" />
                 <div class="pdf-frame" :class="{ 'pdf-frame--expanded': expanded }" :style="{ aspectRatio: `${page.width} / ${page.height}` }">
-                    <div
-                        ref="viewport" tabindex="0" role="region" class="pdf-viewport overflow-auto" aria-label="Document preview"
-                        :class="{ 'pdf-zoomed': zoom > 100 }" aria-describedby="pdf-controls-help" @keydown="keydown"
-                    >
+                    <section ref="viewport" tabindex="-1" class="pdf-viewport overflow-auto" :class="{ 'pdf-zoomed': zoom > 100 }" aria-label="Document preview">
                         <canvas
-                            ref="canvas" class="block max-w-none text-brand-graphic" role="img" :aria-label="`Original page ${page.number}`"
-                            :style="{ width: `${zoom}%` }"
+                            ref="canvas" class="block max-w-none text-brand-graphic" :aria-label="`Original page ${page.number}`"
+                            tabindex="0" aria-describedby="pdf-controls-help" :style="{ width: `${zoom}%` }" @keydown="keydown"
                             @pointerdown="start" @pointermove="move" @pointerup="stop" @pointercancel="stop" @lostpointercapture="stop"
                             @dblclick="zoom === maxZoom ? fit() : change(1, $event)"
                         />
-                    </div>
+                    </section>
                 </div>
                 <p id="pdf-controls-help" class="text-word-2 text-14 mt-sm">
                     Drag or scroll to pan. Focus the preview and use + or - to zoom, 0 to fit.
@@ -161,7 +158,7 @@ watch([() => props.page, canvas, boxes], ([page, el]) => {
     overflow-anchor: none;
 }
 
-.pdf-viewport:focus-visible {
+.pdf-viewport:has(canvas:focus-visible) {
     outline: var(--border-2) solid var(--color-brand-graphic);
     outline-offset: -2px;
 }
