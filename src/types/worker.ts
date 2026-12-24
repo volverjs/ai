@@ -1,3 +1,5 @@
+import type { ImageErrorCode } from '../imageErrors.js'
+
 export enum WorkerStatus {
     Initiate = 'initiate',
     Progress = 'progress',
@@ -35,6 +37,7 @@ export type WorkerInitiateEvent = {
 export type WorkerErrorEvent = {
     status: WorkerStatus.Error
     error: Error
+    code?: ImageErrorCode
     key?: string
 }
 

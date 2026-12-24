@@ -5,6 +5,7 @@ import type { Command, Inference, Reply } from './protocol.js'
 import type { load as loadSpeech } from './transcribe.js'
 import type { load as loadTranslation } from './translate.js'
 import process from 'node:process'
+import { ImageInputError } from '../imageErrors.js'
 import { isNodeEmbeddingModel, isNodeImageModel, isNodeTranslationModel } from './assets.js'
 import { TranslationLimitError } from './protocol.js'
 
@@ -52,10 +53,10 @@ const init = async ({ model, modelPath }: Extract<Command, { action: 'init' }>) 
 }
 
 const errors = {
-    predict: 'Cannot process the image. Check the format, dimensions and aspect ratio.',
+    predict: 'Cannot process the image.',
     embed: 'Cannot compute embeddings.',
     translate: 'Cannot translate the supplied text.',
-    recognize: 'Cannot read the image. Check the format and dimensions.',
+    recognize: 'Cannot read the image.',
     transcribe: 'Cannot transcribe the audio. Check the format, samples and duration.',
 }
 
@@ -93,6 +94,9 @@ process.on('message', async (command: Command) => {
         if (command.action === 'recognize' && error instanceof WebAssembly.RuntimeError) {
             // A trapped WASM instance is not safe to reuse. An unkeyed error retires this child.
             send({ status: 'error', message: 'OCR engine stopped unexpectedly' })
+        }
+        else if (error instanceof ImageInputError) {
+            send({ status: 'error', key, code: error.code, message: error.message })
         }
         else if (error instanceof TranslationLimitError) {
             send({ status: 'error', key, code: 'ERR_AI_TOKEN_LIMIT', message: 'OPUS token limit reached. Split the text into shorter sentences.' })

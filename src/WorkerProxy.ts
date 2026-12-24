@@ -69,8 +69,13 @@ export class WorkerProxy<T = string> {
         if (data.status === WorkerStatus.Ready) {
             this._state = 'ready'
         }
-        else if (data.status === WorkerStatus.Error && !data.key) {
-            this._state = 'idle'
+        else if (data.status === WorkerStatus.Error) {
+            if (data.code) {
+                Object.assign(data.error, { code: data.code })
+            }
+            if (!data.key) {
+                this._state = 'idle'
+            }
         }
         this._dispatch(data)
     }

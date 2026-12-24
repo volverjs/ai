@@ -1,5 +1,6 @@
 import type { ImageProcessor, PreTrainedModel, Tensor } from '@huggingface/transformers'
 import { RawImage } from '@huggingface/transformers'
+import { ImageInputError } from '../imageErrors.ts'
 
 type Pixels = Pick<ImageData, 'data' | 'width' | 'height'>
 
@@ -41,7 +42,7 @@ export const segment = async (model: PreTrainedModel, processor: ImageProcessor,
     const size = processor.get_resize_output_image_size(image, processor.size)
     // MODNet scales the short edge to 512, even for an input only one pixel high.
     if (size.some(side => !Number.isInteger(side) || side < 1 || side > 2048)) {
-        throw new RangeError('Unsupported image aspect ratio. Crop the image before processing.')
+        throw new ImageInputError('aspect')
     }
     const { pixel_values, reshaped_input_sizes } = await processor(image)
     const { inputNames, outputNames } = model.sessions.model

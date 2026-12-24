@@ -1,7 +1,7 @@
 import type { DocumentCorners } from '../src'
 import { afterEach, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
-import { prepareDocument, WorkerStatus } from '../src'
+import { MAX_IMAGE_BYTES, prepareDocument, WorkerStatus } from '../src'
 import { fullPage, scanSize } from '../src/documentGeometry'
 import { decodeImage } from '../src/workers/image'
 import { rectifyDocument } from '../src/workers/rectifyDocument'
@@ -33,6 +33,22 @@ it.each([0, 90, 180, 270] as const)('uses the oriented canvas dimensions for a %
     expect([canvas.width, canvas.height]).toEqual(expected)
     expect(context.fillRect).toHaveBeenCalledWith(0, 0, ...expected)
     expect(close).toHaveBeenCalledOnce()
+})
+
+it('identifies an oversized prepared PNG rather than blaming the uploaded file', async () => {
+    // The scan worker needs its own postMessage binding, not the decoder imported by the rotation tests.
+    vi.resetModules()
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 8, height: 6, close: vi.fn() }))
+    vi.stubGlobal('ImageData', class {})
+    vi.stubGlobal('OffscreenCanvas', class {
+        constructor(public width: number, public height: number) {}
+        getContext = () => ({ fillRect: vi.fn(), drawImage: vi.fn(), getImageData: () => grid(), putImageData: vi.fn() })
+        convertToBlob = async () => ({ size: MAX_IMAGE_BYTES + 1 })
+    })
+    await expect(prepareDocument(image)).rejects.toMatchObject({
+        code: 'ERR_AI_IMAGE_LIMIT',
+        message: 'Prepared PNG exceeds 25 MiB. Crop to a smaller page before scanning.',
+    })
 })
 
 it('preserves pixel centers, exact dimensions and RGB at the edges of an unmodified page', () => {
@@ -102,8 +118,8 @@ it('snapshots reactive corners and disposes the isolated scan worker on success,
     workers[0].emit({ status: WorkerStatus.Result, output: image })
     expect(await complete).toBe(image)
     const fail = prepareDocument(image)
-    workers[1].emit({ status: WorkerStatus.Error, error: new Error('invalid image') })
-    await expect(fail).rejects.toThrow('invalid image')
+    workers[1].emit({ status: WorkerStatus.Error, error: new RangeError('Image exceeds limits'), code: 'ERR_AI_IMAGE_LIMIT' })
+    await expect(fail).rejects.toMatchObject({ message: 'Image exceeds limits', code: 'ERR_AI_IMAGE_LIMIT' })
     const controller = new AbortController()
     const abort = prepareDocument(image, { signal: controller.signal })
     controller.abort()

@@ -1,7 +1,8 @@
 import type { ImageOptions } from './models'
 import type { RemoveBackgroundEncoding, RemoveBackgroundInputEvent, RemoveBackgroundResult, RemoveBackgroundSource, RemoveBackgroundWorkerResult, WorkerProgressEvent } from './types'
+import { checkImageBytes } from './imageErrors'
 import { runtimeOptions } from './models'
-import { MAX_IMAGE_BYTES, RemoveBackgroundAction } from './types'
+import { RemoveBackgroundAction } from './types'
 import { WorkerProxy } from './WorkerProxy'
 import RemoveBackgroundWorker from './workers/removeBackground?worker'
 
@@ -62,8 +63,8 @@ export class RemoveBackground extends WorkerProxy<RemoveBackgroundResult> {
         if (config.refineEdges !== undefined && typeof config.refineEdges !== 'boolean') {
             throw new TypeError('refineEdges must be a boolean')
         }
-        if (typeof source !== 'string' && (!source.size || source.size > MAX_IMAGE_BYTES)) {
-            throw new RangeError('Choose a non-empty image of at most 25 MiB')
+        if (typeof source !== 'string') {
+            checkImageBytes(source.size)
         }
         // Resolve relative inputs against the page, not the bundled worker asset.
         const url = typeof source === 'string'

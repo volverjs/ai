@@ -2,7 +2,7 @@ import type { Buffer } from 'node:buffer'
 import type { OcrRotation } from '../types/ocr.js'
 import { availableParallelism } from 'node:os'
 import sharp from 'sharp'
-import { MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE } from '../types/removeBackground.js'
+import { checkImageDimensions, ImageInputError, MAX_IMAGE_PIXELS } from '../imageErrors.js'
 
 // These settings are process-wide. Only dedicated image children may load this module.
 sharp.cache(false)
@@ -24,20 +24,33 @@ const isAnimatedPng = (input: Buffer) => {
     return false
 }
 
+const decodeFailure = (error: unknown): never => {
+    // Sharp 0.35 exposes no error codes, even for the pixel guard in metadata().
+    const message = error instanceof Error ? error.message : ''
+    if (message === 'Input image exceeds pixel limit') {
+        throw new ImageInputError('dimensions')
+    }
+    if (message === 'Input buffer contains unsupported image format' || message.startsWith('Input buffer has corrupt header:')
+        || message.startsWith('vipspng: libpng read error') || message.startsWith('VipsJpeg: premature end of JPEG image')) {
+        throw new ImageInputError('decode')
+    }
+    throw new Error('Image decoder failed')
+}
+
 export const decode = async (input: Buffer, documentRotation?: OcrRotation) => {
     const image = sharp(input, { limitInputPixels: MAX_IMAGE_PIXELS })
-    const { width, height, format, pages = 1, loop, delay } = await image.metadata()
+    const { width, height, format, pages = 1, loop, delay } = await image.metadata().catch(decodeFailure)
     // WebP can contain an animation with just one frame, including a zero loop count.
     const animated = format === 'webp' && (loop !== undefined || delay !== undefined)
-    if (!['png', 'jpeg', 'webp'].includes(format) || pages !== 1 || animated || (format === 'png' && isAnimatedPng(input))
-        || width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE) {
-        throw new RangeError('Unsupported image')
+    if (!['png', 'jpeg', 'webp'].includes(format) || pages !== 1 || animated || (format === 'png' && isAnimatedPng(input))) {
+        throw new ImageInputError('decode')
     }
+    checkImageDimensions(width, height)
     image.autoOrient().toColourspace('srgb')
     if (documentRotation !== undefined) {
         image.rotate(documentRotation).flatten({ background: 'white' })
     }
-    const { data, info } = await image.ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+    const { data, info } = await image.ensureAlpha().raw().toBuffer({ resolveWithObject: true }).catch(decodeFailure)
     if (info.channels !== 4 || data.byteLength !== info.width * info.height * 4) {
         throw new Error('Expected RGBA pixels')
     }

@@ -1,4 +1,5 @@
 import type { Buffer } from 'node:buffer'
+import type { ImageErrorCode } from '../imageErrors.js'
 import type { OcrLanguage, OcrLayout, OcrResult, OcrRotation } from '../types/ocr.js'
 import type { Transcript } from '../types/transcription.js'
 import type { NodeModel } from './assets.js'
@@ -14,6 +15,6 @@ export type Inference = Prediction | Batch | Recognition | Speech
 export type Command = Inference | { action: 'init', model: Model, modelPath: string } | { action: 'cancel', key: string }
 export type Result<T> = { status: 'result', key: string, output: T }
 export type Ready = { status: 'ready' }
-export type Reply = Ready | Result<Buffer | Float32Array | string[] | OcrResult | Transcript> | { status: 'error', key?: string, message: string, code?: 'ERR_AI_TOKEN_LIMIT' }
+export type Reply = Ready | Result<Buffer | Float32Array | string[] | OcrResult | Transcript> | { status: 'error', key?: string, message: string, code?: 'ERR_AI_TOKEN_LIMIT' | ImageErrorCode }
 
 export class TranslationLimitError extends Error {}

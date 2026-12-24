@@ -1,7 +1,7 @@
 import type { DocumentScanRequest } from '../prepareDocument'
-import { MAX_IMAGE_BYTES, WorkerStatus } from '../types'
-import { reportError } from './common'
-import { decodeImage } from './image'
+import { ImageInputError, MAX_IMAGE_BYTES } from '../imageErrors'
+import { WorkerStatus } from '../types'
+import { decodeImage, reportImageError } from './image'
 import { rectifyDocument } from './rectifyDocument'
 
 addEventListener('message', async ({ data }: MessageEvent<DocumentScanRequest>) => {
@@ -15,12 +15,15 @@ addEventListener('message', async ({ data }: MessageEvent<DocumentScanRequest>) 
         canvas.height = page.height
         context.putImageData(new ImageData(page.data, page.width, page.height), 0, 0)
         const output = await canvas.convertToBlob({ type: 'image/png' })
-        if (!output.size || output.size > MAX_IMAGE_BYTES) {
-            throw new RangeError('Crop to a smaller page before scanning')
+        if (!output.size) {
+            throw new Error('Cannot encode the prepared image')
+        }
+        if (output.size > MAX_IMAGE_BYTES) {
+            throw new ImageInputError('scan')
         }
         postMessage({ status: WorkerStatus.Result, output })
     }
     catch (error) {
-        reportError(error, 'Document preparation failed')
+        reportImageError(error, 'Document preparation failed')
     }
 })

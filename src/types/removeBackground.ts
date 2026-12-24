@@ -1,9 +1,7 @@
 import type { ImageOptions } from '../models'
 import type { WorkerResultEvent } from './worker'
 
-export const MAX_IMAGE_BYTES = 25 * 1024 * 1024
-export const MAX_IMAGE_PIXELS = 4096 * 4096
-export const MAX_IMAGE_SIDE = 8192
+export { MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE } from '../imageErrors.js'
 
 export type RemoveBackgroundSource = string | Blob
 export type RemoveBackgroundEncoding = {
