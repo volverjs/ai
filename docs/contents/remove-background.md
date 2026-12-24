@@ -7,8 +7,8 @@ description: 'Isolate a subject in a browser or Node.js service and export a tra
 
 ### Choose a model
 
-- **People, pets and objects:** try [U²-Netp](https://huggingface.co/BritishWerewolf/U-2-Netp) (4.6 MB, Apache 2.0) on WebAssembly. It works best with one prominent subject.
-- **Human portraits:** `new RemoveBackground()` defaults to [MODNet](https://huggingface.co/Xenova/modnet) (26 MB, Apache 2.0). It selects WebGPU when available, otherwise WebAssembly.
+- **Products, vehicles and pets:** start with [U²-Netp](https://huggingface.co/BritishWerewolf/U-2-Netp) (4.6 MB, Apache 2.0) on WebAssembly. It works best with one prominent subject. It cannot pick a particular object in a group.
+- **Human portraits:** choose `model: 'Xenova/modnet'` for [MODNet](https://huggingface.co/Xenova/modnet) (26 MB, Apache 2.0). This remains the default when `model` is omitted. In browsers it selects WebGPU when available, otherwise WebAssembly.
 - **General subjects with BRIA:** `briaai/RMBG-1.4` requires a separate agreement for commercial use. Check the [model license](https://huggingface.co/briaai/RMBG-1.4) before loading it.
 
 ```typescript
@@ -89,6 +89,18 @@ In Vue, call `const { predictBatch } = useRemoveBackground({ model: 'BritishWere
 **Limits per image:** 25 MiB of encoded data, 16,777,216 decoded pixels and 8,192 pixels per side. The browser may allocate the decoded bitmap before dimensions are known. The model's resized input must have between 1 and 2,048 pixels on each side. Crop extreme panoramas if the processor cannot meet this limit. File inputs use temporary blob URLs, so the worker must be allowed to fetch `blob:` URLs.
 
 Batches never bind or paint a canvas, even when the instance owns one. Concurrent calls to `predict` still receive independent blobs, but each worker now processes just one image at a time. `Promise.all` still retains your inputs and results. Use the iterator for large collections.
+
+### Handle image input errors
+
+In 0.6.1 and later, inspect `error.code` on a rejected prediction or batch iteration. For a single Vue prediction, check the `error` ref. Both `@volverjs/ai` and `@volverjs/ai/node` export the `ImageErrorCode` type.
+
+| Code | What to do |
+| --- | --- |
+| `ERR_AI_IMAGE_LIMIT` | Reduce the encoded size or pixel dimensions. A smaller JPEG can still exceed the pixel limit. |
+| `ERR_AI_IMAGE_ASPECT_RATIO` | Crop the subject or add padding. Scaling both sides by the same factor does not change the proportions. |
+| `ERR_AI_IMAGE_INVALID` | Replace the empty, unsupported or undecodable input. On Node, use a single still PNG, JPEG or WebP. |
+
+The browser may refuse to decode a file before reporting its dimensions. Only known size violations produce the limit code. The aspect-ratio check depends on the selected background removal model, not image OCR. Unrecognized decoder failures, network errors and inference failures do not carry these three codes. Handle them separately rather than assuming the file is invalid.
 
 ### Run on a Node server
 
@@ -200,9 +212,9 @@ To use a canvas element, pass its ref to `predict` before the first load. If the
 import { useRemoveBackground } from '@volverjs/ai/vue'
 import { ref } from 'vue'
 
-const sourceImageURL = ref('https://example.com/image.jpg')
+const sourceImageURL = ref('/photos/portrait.jpg')
 const canvasEl = ref<HTMLCanvasElement>()
-const { predict } = useRemoveBackground()
+const { predict } = useRemoveBackground({ model: 'Xenova/modnet' })
 predict(sourceImageURL, {
     canvas: canvasEl
 })
@@ -218,6 +230,7 @@ By default, a new worker is created for each `useRemoveBackground` call. You can
 
 ```typescript
 const { predict } = useRemoveBackground({
+    model: 'Xenova/modnet',
     global: true
 })
 ```
@@ -233,7 +246,7 @@ watch(progress, files => console.log({ ...files }), { deep: true })
 To initialize the model manually, you can use the `init` method.
 
 ```typescript
-const { init } = useRemoveBackground()
+const { init } = useRemoveBackground({ model: 'Xenova/modnet' })
 const canvasEl = ref<HTMLCanvasElement>()
 onMounted(() => {
     init({
@@ -249,9 +262,9 @@ Below is a complete example of a Vue.js component that uses the `useRemoveBackgr
 import { useRemoveBackground } from '@volverjs/ai/vue'
 import { ref, watch } from 'vue'
 
-const sourceImageURL = ref('https://example.com/image.jpg')
+const sourceImageURL = ref('/photos/product.jpg')
 const canvasEl = ref<HTMLCanvasElement>()
-const { predict } = useRemoveBackground()
+const { predict } = useRemoveBackground({ model: 'BritishWerewolf/U-2-Netp' })
 const {
     // Ref<Blob | undefined>
     // the processed image blob
