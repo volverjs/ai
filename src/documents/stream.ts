@@ -1,0 +1,213 @@
+import type { OcrLanguage } from '../types/ocr.js'
+
+export const MAX_PDF_BYTES = 25 * 1024 * 1024
+export const MAX_PDF_PAGES = 100
+
+export type DocumentBlock = {
+    text: string
+    x: number
+    y: number
+    width: number
+    height: number
+    confidence?: number
+}
+export type DocumentPage = {
+    number: number
+    pageCount: number
+    source: 'native' | 'ocr' | 'none'
+    text: string
+    width: number
+    height: number
+    blocks: DocumentBlock[]
+    /** Top-left RGBA pixels in the same coordinate system as blocks. */
+    preview?: Uint8ClampedArray<ArrayBuffer>
+}
+export type ReaderOptions = {
+    language?: OcrLanguage
+    ocr?: 'never' | 'auto' | 'always'
+    timeoutMs?: number
+}
+export type DocumentRequest = { signal?: AbortSignal, page?: number, preview?: boolean }
+const messages = {
+    input: 'Expected PDF bytes up to 25 MiB',
+    asset: 'Cannot load the verified PDFium runtime',
+    password: 'Encrypted PDFs are not supported',
+    invalid: 'Cannot open this PDF',
+    limit: 'PDF exceeds the page, text or rendering limit',
+    page: 'Cannot read this PDF page',
+    ocr: 'Cannot load or run OCR for this page',
+    stopped: 'PDF worker stopped unexpectedly',
+    timeout: 'PDF reading timed out',
+    busy: 'Finish or cancel the current document first',
+}
+export class DocumentError extends Error {
+    constructor(readonly code: keyof typeof messages, readonly page?: number) {
+        super(messages[code])
+        this.name = 'DocumentError'
+    }
+}
+
+export type PageCommand = {
+    open?: { bytes: Uint8Array, root?: string, ocr: ReaderOptions['ocr'], language?: OcrLanguage }
+    page: number
+    preview: boolean
+}
+export type PageReply = { result: DocumentPage } | { error: DocumentError['code'] }
+type Start = (receive: (message: PageReply) => void, fail: () => void) => {
+    send: (message: PageCommand) => void
+    close: () => void | Promise<void>
+}
+
+class Session {
+    readonly #port: ReturnType<Start>
+    readonly #signal: AbortSignal
+    readonly #timeout: number
+    readonly #release: () => void
+    #pending?: ReturnType<typeof Promise.withResolvers<DocumentPage>>
+    #timer?: ReturnType<typeof setTimeout>
+    #page?: number
+    #closed?: Promise<void>
+    #failure: unknown
+    readonly #abort = () => this.stop(this.#signal.reason)
+    readonly #fail = () => this.stop(new DocumentError('stopped', this.#page))
+
+    constructor(start: Start, signal: AbortSignal, timeout: number, release: () => void) {
+        this.#signal = signal
+        this.#timeout = timeout
+        this.#release = release
+        this.#port = start((message) => {
+            if (!this.#pending) {
+                return
+            }
+            if ('error' in message) {
+                void this.stop(new DocumentError(message.error, this.#page))
+                return
+            }
+            this.#pending.resolve(message.result)
+            this.#pending = undefined
+            this.#page = undefined
+            // Bound the lifetime of a parser left suspended between iterator calls.
+            this.#arm()
+        }, this.#fail)
+        signal.addEventListener('abort', this.#abort, { once: true })
+    }
+
+    #arm() {
+        clearTimeout(this.#timer)
+        this.#timer = setTimeout(() => this.stop(new DocumentError('timeout', this.#page)), this.#timeout)
+    }
+
+    stop(reason?: unknown) {
+        if (!this.#closed) {
+            this.#failure = reason
+            clearTimeout(this.#timer)
+            this.#signal.removeEventListener('abort', this.#abort)
+            this.#pending?.reject(reason)
+            this.#pending = undefined
+            this.#closed = Promise.resolve(this.#port.close()).finally(this.#release)
+        }
+        return this.#closed
+    }
+
+    next(request: PageCommand) {
+        if (this.#closed) {
+            throw this.#failure
+        }
+        this.#page = request.page
+        this.#arm()
+        const task = Promise.withResolvers<DocumentPage>()
+        this.#pending = task
+        try {
+            this.#port.send(request)
+        }
+        catch {
+            void this.#fail()
+        }
+        return task.promise
+    }
+}
+
+export abstract class PageReader<Input> {
+    readonly #life = new AbortController()
+    readonly #options: ReaderOptions
+    readonly #start: Start
+    readonly #root?: string
+    #busy = false
+    #session?: Session
+
+    protected constructor({ language, ocr = 'never', timeoutMs = 120000 }: ReaderOptions, start: Start, root?: string) {
+        if (!['never', 'auto', 'always'].includes(ocr) || ((language !== undefined || ocr !== 'never') && language !== 'it' && language !== 'en')) {
+            throw new RangeError('Choose never, auto or always and specify it or en when enabling OCR')
+        }
+        if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647) {
+            throw new RangeError('Invalid PDF timeout')
+        }
+        this.#options = { language, ocr, timeoutMs }
+        this.#root = root
+        this.#start = start
+    }
+
+    protected abstract snapshot(input: Input, signal: AbortSignal): Promise<Uint8Array> | Uint8Array
+
+    #startSession(signal: AbortSignal, page: number, release: () => void) {
+        try {
+            return new Session(this.#start, signal, this.#options.timeoutMs!, release)
+        }
+        catch {
+            throw new DocumentError('stopped', page)
+        }
+    }
+
+    async* read(input: Input, { page, preview = false, signal }: DocumentRequest = {}): AsyncGenerator<DocumentPage, void> {
+        const lifetime = this.#life.signal
+        const active = signal ? AbortSignal.any([lifetime, signal]) : lifetime
+        active.throwIfAborted()
+        if (this.#busy) {
+            throw new DocumentError('busy')
+        }
+        if ((page !== undefined && (!Number.isInteger(page) || page < 1 || page > MAX_PDF_PAGES)) || typeof preview !== 'boolean') {
+            throw new RangeError('Invalid PDF page number or preview option')
+        }
+        this.#busy = true
+        let worker: Session | undefined
+        const release = () => {
+            this.#session = undefined
+            this.#busy = false
+        }
+        try {
+            const bytes = await this.snapshot(input, active)
+            active.throwIfAborted()
+            if (bytes.length > MAX_PDF_BYTES || ![37, 80, 68, 70, 45].every((v, i) => bytes[i] === v)) {
+                throw new DocumentError('input')
+            }
+            const { language, ocr } = this.#options
+            let number = page ?? 1
+            worker = this.#startSession(active, number, release)
+            this.#session = worker
+            let result = await worker.next({ page: number, preview, open: { bytes, language, ocr, root: this.#root } })
+            const last = page ?? result.pageCount
+            while (number < last) {
+                active.throwIfAborted()
+                yield result
+                active.throwIfAborted()
+                result = await worker.next({ page: ++number, preview })
+            }
+            await worker.stop()
+            active.throwIfAborted()
+            yield result
+        }
+        finally {
+            if (worker) {
+                await worker.stop()
+            }
+            else {
+                release()
+            }
+        }
+    }
+
+    async terminate() {
+        this.#life.abort(new DOMException('Document reader terminated', 'InvalidStateError'))
+        await this.#session?.stop()
+    }
+}

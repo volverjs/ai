@@ -18,6 +18,7 @@ export default defineConfig({
             formats: ['es'],
             entry: {
                 'index': resolve(import.meta.dirname, 'src/index.ts'),
+                'documents/index': resolve(import.meta.dirname, 'src/documents/index.ts'),
                 'vue/index': resolve(import.meta.dirname, 'src/vue/index.ts'),
             },
             fileName: (_format, entryName) => `${entryName}.js`,

@@ -5,6 +5,10 @@ The [MIT license](LICENSE) covers the library code. The bundled components below
 
 The optional Node.js entry uses [Transformers.js](https://github.com/huggingface/transformers.js) for translation, embeddings, transcription and background removal, and [Sharp](https://sharp.pixelplumbing.com/) for image processing. Both are Apache 2.0 dependencies supplied by the server application. The Node.js build bundles neither library nor their native dependencies, which include libvips and ONNX Runtime Node. Review their notices and model terms when distributing a server image.
 
+## PDF reading
+
+The optional document workers include the [@embedpdf/pdfium](https://www.npmjs.com/package/@embedpdf/pdfium) 2.15.1 JavaScript loader ([MIT](public/licenses/embedpdf.txt)). This build modifies the loader to require an explicit binary instead of resolving a bundled URL. The corresponding PDFium WebAssembly binary is a separate download. Keep its [PDFium and third-party notices](public/licenses/pdfium.txt) with any mirror or redistribution.
+
 ## ONNX Runtime
 
 The embedding, translation, transcription and background removal workers include code from [ONNX Runtime Web and ONNX Runtime Common](https://github.com/microsoft/onnxruntime). Copyright (c) Microsoft Corporation. The [MIT license](public/licenses/onnxruntime.txt) is included in the package and documentation site.

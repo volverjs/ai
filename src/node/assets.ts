@@ -62,7 +62,7 @@ const speech = {
     },
 }
 
-const manifests = { ...images, ...embeddings, ...translations, ...speech }
+export const manifests = { ...images, ...embeddings, ...translations, ...speech }
 export type NodeModel = keyof typeof manifests
 export type NodeTranscriptionModel = keyof typeof speech
 export type NodeImageModel = keyof typeof images
@@ -75,8 +75,9 @@ export const isNodeEmbeddingModel = (id: unknown): id is NodeEmbeddingModel => t
 export const isNodeTranslationModel = (id: unknown): id is NodeTranslationModel => typeof id === 'string' && Object.hasOwn(translations, id)
 
 const metadataLimits = new Map([['tokenizer.json', 17_082_913], ['tokenizer_config.json', 282_683]])
+export const assetLimit = (name: string, remaining: number) => name.endsWith('.onnx') ? remaining : metadataLimits.get(name) ?? 4096
 
-const verifyFile = async (directory: string, name: string, digest: string, limit: number) => {
+export const verifyFile = async (directory: string, name: string, digest: string, limit: number) => {
     const path = join(directory, name)
     const info = await lstat(path)
     if (!info.isFile() || await realpath(path) !== path || info.size > limit) {
@@ -103,9 +104,8 @@ export const verifiedDirectory = async (mirror: string, id: NodeModel, model: { 
     }
     let remaining = model.weightsBytes
     for (const [name, digest] of Object.entries(manifests[id])) {
-        const weights = name.endsWith('.onnx')
-        const size = await verifyFile(directory, name, digest, weights ? remaining : metadataLimits.get(name) ?? 4096)
-        if (weights) {
+        const size = await verifyFile(directory, name, digest, assetLimit(name, remaining))
+        if (name.endsWith('.onnx')) {
             remaining -= size
         }
     }

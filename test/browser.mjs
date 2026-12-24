@@ -1,4 +1,5 @@
 import { Embedding, formatTranscript, getInferenceCapabilities, getTranslationCapabilities, LanguageDetector, models, Ocr, prepareDocument, RemoveBackground, SemanticSearch, Transcription, Translator } from '@volverjs/ai'
+import { DocumentReader } from '@volverjs/ai/documents'
 import catalog from './search-catalog.json'
 import sample from './search-sample.json'
 import { benchmark, corpus } from './searchBenchmark.mjs'
@@ -370,6 +371,14 @@ const run = async (name) => {
         }
         else if (name === 'ocr') {
             await ocr()
+        }
+        else if (name === 'pdf') {
+            const pdf = new DocumentReader({ assetBaseUrl: '/models/', ocr: 'auto', language: 'en' })
+            const file = document.querySelector('#document').files?.[0]
+            for await (const page of pdf.read(file, { preview: true })) {
+                check(page.preview.length === page.width * page.height * 4, 'Invalid page raster')
+                report({ page: page.number, source: page.source, blocks: page.blocks.length })
+            }
         }
         else if (name === 'concurrent') {
             await concurrent()

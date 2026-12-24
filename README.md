@@ -41,6 +41,7 @@ Volver AI scans documents, reads printed text, removes image backgrounds, detect
 - [OCR and transcription in Node.js](#ocr-and-transcription-in-nodejs)
 - [Audio transcription](#audio-transcription)
 - [Image OCR](#image-ocr)
+- [PDF documents](#pdf-documents)
 - [Background removal in Node.js](#background-removal-in-nodejs)
 - [Translator](#translator)
   - [Choose a model](#choose-a-model)
@@ -289,6 +290,25 @@ async function transcribeFile(file: File, signal?: AbortSignal) {
 ```
 
 The spoken language is required. The demo accepts files up to 25 MiB and five minutes, or up to two minutes of microphone audio. `startMicrophone()` and `useMicrophone()` record locally without initializing Whisper. `useTranscription()` processes the clip only when requested. See the [audio guide](docs/contents/transcription.md) for recording, cancellation, local hosting and TXT, SRT or WebVTT export.
+
+## PDF documents
+
+Version 0.6.0 adds `@volverjs/ai/documents` for browsers, `useDocumentReader` in the Vue entry and `DocumentReader` in the Node entry. The reader requests one page at a time. By default it reads only the text layer. Explicitly enable OCR to recognize scanned pages.
+
+```typescript
+import { DocumentReader } from '@volverjs/ai/documents'
+
+async function extract(file: File, signal: AbortSignal) {
+    const reader = new DocumentReader({ language: 'it', ocr: 'auto' })
+    const text = []
+    for await (const page of reader.read(file, { signal })) {
+        text.push({ number: page.number, source: page.source, text: page.text })
+    }
+    return text
+}
+```
+
+In Node, import from `@volverjs/ai/node` and pass PDF bytes instead of a `File`. Before deployment run `pnpm exec volver-ai models install pdfium` and, for the example above, `pnpm exec volver-ai models install ocr-it`. Verify the local assets before making the directory read-only. PDF pages do not require Sharp or Transformers.js. See the [document guide](docs/contents/documents.md) for optional downloads, CLI usage, Vue, coordinates and limits. Compare text against the original: automatic OCR skips pages with even a single embedded letter or digit.
 
 ## Image OCR
 
@@ -858,7 +878,7 @@ See [GitHub Releases](https://github.com/volverjs/ai/releases) for published ver
 - [x] Add configurable [translation glossaries](docs/contents/translator.md#configure-a-glossary) and verify Italian and English weekday labels against the reference sheet.
 - [x] [Check 12 synthetic documents and monitor desktop renderer memory](test/VISION.md#desktop-batches-and-memory-2026-12-21) across 144 results, cancellation, retry and worker release.
 - [x] [Verify the glossary, scan replacement and 144 batch results on a physical Galaxy S10](test/VISION.md#galaxy-s10-release-checks-2026-12-22), including renderer memory after cancellation and termination.
-- [ ] Measure OCR accuracy on a representative set of photographed documents.
+- [ ] Complete the full-page photo validation tracked under [Document reader](#060-document-reader).
 - [ ] Keep captioning experimental until accuracy, device memory and review workflows have been checked. Keep each download optional and independent of background removal.
 
 ### 0.5.0: Node.js runtime
@@ -869,6 +889,49 @@ See [GitHub Releases](https://github.com/volverjs/ai/releases) for published ver
 - [x] Add [MiniLM embeddings and search](#embeddings-and-search-in-nodejs) with incremental updates and portable `.vvai` snapshots shared with the browser.
 - [x] Add [offline OPUS translation and ELD language detection](#translation-and-language-detection-in-nodejs) with glossary support, direction checks and cancellation.
 - [x] Add [Italian and English OCR and multilingual audio transcription](#ocr-and-transcription-in-nodejs) to the server API, with local assets and subtitle export.
+
+### 0.6.0: Document reader
+
+- [x] Read [digital and scanned PDFs](docs/contents/documents.md) one page at a time in TypeScript, Vue and Node.js. Keep the parser out of unrelated browser features.
+- [x] Preserve the page number, text source and bounding boxes. Use the text layer first and make Italian or English OCR optional.
+- [x] Support cancellation, page and raster limits, offline assets and a review playground.
+- [x] Provide explicit CLI installation and offline verification of pinned assets. Never download a missing model during Node inference.
+- [x] Run a [camera OCR stress test](test/RELEASE.md#camera-samples-2026-12-23) on rectified stills and video frames with different contrast and perspective. Report region-level errors separately from clean originals.
+- [ ] Validate full-page accuracy on held-out, authorized photographs from multiple devices, including a representative set of Italian documents.
+- [x] Check mixed PDFs, draft review, cancellation, zoom and navigation in desktop Chrome and on a [physical Galaxy S10](test/RELEASE.md#document-playground-checks). Measure renderer memory during 100 consecutive page reads on the phone.
+- [x] Measure desktop Node memory over 100 pages and exercise [timeout, cancellation and retry](test/RELEASE.md#document-playground-checks).
+
+### 0.6.1: Image diagnostics
+
+- [ ] Distinguish image size and aspect-ratio limits from malformed or unsupported images with stable error codes. Keep upload limits and avoid forwarding decoder diagnostics.
+- [ ] Make model selection explicit in examples: MODNet for portraits, U²-Netp for general subjects. Keep the existing default for compatibility and test optional edge refinement on hard contours.
+
+### Before 0.7.0: Mask interoperability
+
+- [ ] Prioritize opt-in raw RGBA and alpha-only output on Node. Preserve oriented dimensions, refined colors and original transparency. Benchmark IPC memory and latency against decoding a returned PNG. Keep encoded results unchanged by default.
+- [ ] Evaluate an optional external guide mask with explicit alignment, dimensions, memory limits and source-alpha constraints. Compare fusion before and after resampling. Keep model-specific detection and object selection outside the core API.
+
+### 0.7.0: Document search
+
+- [ ] Evaluate reusing the open PDF while navigating. Measure repeat latency and memory, release resources on close or inactivity and avoid retaining a full set of previews.
+- [ ] Split long pages into passages with stable document IDs, page numbers, offsets and references to the original regions.
+- [ ] Compare keyword and hybrid retrieval against annotated queries. Highlight the matching passage and show how to provide cited context to external applications.
+- [ ] Verify incremental replacements, removals and snapshot compatibility when segmentation or normalization changes. Consider approximate search only if exact ranking misses a measured latency target.
+
+### 0.8.0: Structured extraction
+
+- [ ] Extract dates, amounts, contacts and identifiers as candidates with source locations, configurable rules and separate validation and approval states.
+- [ ] Measure precision and recall per field. A valid checksum does not prove that a value was read correctly.
+
+### 0.9.0: Multimodal experiments
+
+- [ ] Evaluate image similarity, text-to-image retrieval, captioning and longer speech workflows against real use cases, memory budgets and model terms. These are experiments, not promised stable APIs.
+- [ ] Benchmark optional instance segmentation on multiple subjects using independent masks, including failure cases and peak memory. Do not require another model for ordinary cutouts.
+
+### 1.0.0: Stable local APIs
+
+- [ ] Track cancellation, resource limits, typed failures, asset lifecycle, cache privacy and index migrations throughout development.
+- [ ] Publish compatibility and benchmark results, review dependency security and licensing, document stable contracts and migrations, and validate Vue integrations. Experimental models are not a prerequisite for 1.0.
 
 ## Claude Code skill
 

@@ -40,6 +40,11 @@ const mainMenu = [{
         isNew: true,
         isDraft: false,
     }, {
+        name: 'Document reader',
+        to: '/documents',
+        isNew: true,
+        isDraft: false,
+    }, {
         name: 'Image OCR',
         to: '/ocr',
         isNew: true,
@@ -70,6 +75,11 @@ const mainMenu = [{
     }, {
         name: 'Audio transcription',
         to: '/examples/transcription',
+        isNew: true,
+        isDraft: false,
+    }, {
+        name: 'Document reader',
+        to: '/examples/documents',
         isNew: true,
         isDraft: false,
     }, {
@@ -122,10 +132,12 @@ const packageVersion = __PACKAGE_VERSION__
                 >
                 <span class="text-18 font-semibold">@volverjs/ai</span>
             </RouterLink>
-            <span class="text-xs text-word-3 px-sm ml-auto">
-                v{{ packageVersion }}
-            </span>
-            <div class="vv-button-group">
+            <div class="ml-auto shrink-0">
+                <span class="none xs:block text-xs text-word-3 px-sm">
+                    v{{ packageVersion }}
+                </span>
+            </div>
+            <div class="vv-button-group shrink-0 flex-nowrap">
                 <button
                     type="button"
                     class="vv-button vv-button--action-quiet"

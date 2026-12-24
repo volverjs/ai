@@ -4,7 +4,7 @@ description: >-
   Use when developing with @volverjs/ai in TypeScript or Vue 3, or adding local
   inference to a Volver application: language detection, browser-native translation,
   Transformers.js fallback, glossaries, Whisper transcription, microphone capture,
-  SRT or WebVTT subtitles, camera scans, Tesseract OCR, document translation,
+  SRT or WebVTT subtitles, camera scans, PDF reading, Tesseract OCR, document translation,
   browser and Node.js batch background removal, MiniLM embeddings, keyword or hybrid search, VVAI
   snapshots, incremental indexes, or semantic VvCombobox product search.
   Covers Worker ownership, download consent, offline model mirrors and privacy.
@@ -32,6 +32,8 @@ API from the version string alone.
   via `@volverjs/ai/node`.
   Check `dist/node/index.d.ts` and the installed exports.
   Do not import this entry in a client or silently send browser input to a server.
+- 0.6 adds `@volverjs/ai/documents` for browser PDF reading,
+  `DocumentReader` in the Node entry and the `volver-ai models` CLI.
 - Import framework-independent browser classes from `@volverjs/ai` and Vue composables
   from `@volverjs/ai/vue`. Keep Vue and UI packages out of core consumers.
 
@@ -44,7 +46,7 @@ actual data model, ID type and runtime constraints, not just the example fields.
 | --- | --- | --- |
 | Detect a language, translate or apply a glossary | [Translation](references/translation.md) | Confirm uncertain languages and separate translation consent from detection. |
 | Transcribe audio or record a clip | [Speech and subtitles](references/speech.md) | Select the spoken language. Request microphone access only for recording. |
-| Scan a document, read or translate text in an image | [Camera and OCR](references/ocr.md) | Separate capture, processing, review and translation. |
+| Read a PDF, scan a document or translate an image | [PDF, camera and OCR](references/ocr.md) | Check for the 0.6 document entry. Separate reading, review and translation. |
 | Make transparent PNGs from one file or a batch | [Background removal](references/background-removal.md) | Choose a portrait or general foreground model. |
 | Obtain vectors for short text | [Embeddings](references/embeddings.md) | Pick one encoder and a stable vector space. |
 | Find products, help articles or identifiers | [Semantic search](references/semantic-search.md) | Use words for codes, cosine for paraphrases, hybrid for both. |

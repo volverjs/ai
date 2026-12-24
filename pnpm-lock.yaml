@@ -5,6 +5,9 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
+  '@embedpdf/pdfium@2.15.1':
+    hash: 230fb3aa8ca35de11eaeee79453aebf7a5f44119dee03331fcb90787611cd968
+    path: patches/@embedpdf__pdfium@2.15.1.patch
   '@huggingface/transformers@4.3.2':
     hash: a2a12136c63902a40c0568319fe41a1fd25beb945d83319366c34e6cc0dc1be8
     path: patches/transformers-web-4.3.2.patch
@@ -16,6 +19,9 @@ importers:
       '@antfu/eslint-config':
         specifier: ^10.0.0
         version: 10.0.0(@typescript-eslint/typescript-estree@8.76.0(typescript@6.0.3))(@typescript-eslint/utils@8.76.0(eslint@10.17.0)(typescript@6.0.3))(@vue/compiler-sfc@3.5.47)(eslint@10.17.0)(typescript@6.0.3)(vitest@5.1.2(@types/node@24.19.5)(happy-dom@21.0.4)(jsdom@24.1.3)(vite@8.4.4(@types/node@24.19.5)(sass-embedded@1.109.0)(sass@1.109.0)(yaml@2.9.1)))
+      '@embedpdf/pdfium':
+        specifier: 2.15.1
+        version: 2.15.1(patch_hash=230fb3aa8ca35de11eaeee79453aebf7a5f44119dee03331fcb90787611cd968)
       '@huggingface/transformers':
         specifier: 4.3.2
         version: 4.3.2(patch_hash=a2a12136c63902a40c0568319fe41a1fd25beb945d83319366c34e6cc0dc1be8)(@types/node@24.19.5)
@@ -25,6 +31,9 @@ importers:
       '@nabla/vite-plugin-eslint':
         specifier: ^3.0.1
         version: 3.0.1(eslint@10.17.0)(vite@8.4.4(@types/node@24.19.5)(sass-embedded@1.109.0)(sass@1.109.0)(yaml@2.9.1))
+      '@types/emscripten':
+        specifier: 1.41.6
+        version: 1.41.6
       '@types/markdown-it':
         specifier: ^14.2.0
         version: 14.2.0
@@ -339,6 +348,9 @@ packages:
         optional: true
       oxlint:
         optional: true
+
+  '@embedpdf/pdfium@2.15.1':
+    resolution: {integrity: sha512-qDH4gEkGSQT0iM+07Hpm3LyvoB7PEFbW3Qyk6+LPkEYLJYfHagkHM1OzYlDq2EDOhJRguykTkzdMOT3/w27x5Q==}
 
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
@@ -1065,6 +1077,9 @@ packages:
 
   '@types/deep-eql@4.0.2':
     resolution: {integrity: sha512-c9h9dVVMigMPc4bwTvC5dxqtqJZwQPePsWjPlpSOnojbor6pGqdk541lfA7AqFQr5pB1BRdq0juY9db81BwyFw==}
+
+  '@types/emscripten@1.41.6':
+    resolution: {integrity: sha512-uN+9i8bFT5CUcZfyIEYDrSueACEyKGbUs5kC/72DGlZZoinh84sJfVV0i8UOJD1asdzkvLPBRrKs41kZ8MdEXg==}
 
   '@types/eslint@9.6.1':
     resolution: {integrity: sha512-FXx2pKgId/WyYo2jXw63kk7/+TY7u7AziEJxJAnSFzHlqTAS3Ync6SvgYAN/k4/PQpnnVuzoMuVnByKK2qp0ag==}
@@ -3920,6 +3935,8 @@ snapshots:
     optionalDependencies:
       eslint: 10.17.0
 
+  '@embedpdf/pdfium@2.15.1(patch_hash=230fb3aa8ca35de11eaeee79453aebf7a5f44119dee03331fcb90787611cd968)': {}
+
   '@emnapi/runtime@1.11.3':
     dependencies:
       tslib: 2.6.3
@@ -4495,6 +4512,8 @@ snapshots:
       '@types/ms': 0.7.34
 
   '@types/deep-eql@4.0.2': {}
+
+  '@types/emscripten@1.41.6': {}
 
   '@types/eslint@9.6.1':
     dependencies:

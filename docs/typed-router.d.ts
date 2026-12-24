@@ -38,6 +38,13 @@ declare module 'vue-router/auto-routes' {
       { name: ParamValue<false> },
       | never
     >,
+    '/examples/documents': RouteRecordInfo<
+      '/examples/documents',
+      '/examples/documents',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
     '/examples/i18n': RouteRecordInfo<
       '/examples/i18n',
       '/examples/i18n',
@@ -100,6 +107,14 @@ declare module 'vue-router/auto-routes' {
         | never
       pathParamNames:
         | 'name'
+    }
+    'docs/pages/examples/documents.vue': {
+      routes:
+        | '/examples/documents'
+      views:
+        | never
+      pathParamNames:
+        | never
     }
     'docs/pages/examples/i18n.vue': {
       routes:

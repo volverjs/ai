@@ -25,6 +25,8 @@ Starting with 0.5.0, use the separate `@volverjs/ai/node` entry for [translation
 
 On Node, `LanguageDetector.detect()` runs ELD in your application process. Translation, embedding, background removal, OCR and transcription run in local child processes. Each child sets `ORT_DISABLE_TELEMETRY=1` before loading ONNX Runtime, without changing your application's environment. This disables ONNX Runtime's POSIX telemetry provider. Windows ETW tracing is controlled separately by the operating system. For deployments requiring network isolation, restrict outbound traffic at the process or container level.
 
+Version 0.6.0 adds a separate [PDF reader and asset CLI](./#/documents). Use `@volverjs/ai/documents` in browsers or the Node entry on a server. Reading a digital PDF does not require OCR.
+
 For browser applications, import the functionality you need:
 
 ```typescript

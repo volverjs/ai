@@ -17,7 +17,7 @@ writeFileSync(join(app, 'package.json'), JSON.stringify({ type: 'module', privat
 run('npm', ['install', '--prefix', app, '--offline', '--ignore-scripts', '--no-audit', '--no-fund', join(app, archive)])
 const deps = join(app, 'node_modules')
 assert(!existsSync(join(deps, 'vue')) && !existsSync(join(deps, '@huggingface/transformers')) && !existsSync(join(deps, 'eld')))
-const notices = ['LICENSE', 'CREDITS.md', ...['eld', 'intlify', 'onnxruntime', 'papaparse', 'tesseract', 'yaml'].map(name => `public/licenses/${name}.txt`)]
+const notices = ['LICENSE', 'CREDITS.md', ...['eld', 'embedpdf', 'intlify', 'onnxruntime', 'papaparse', 'pdfium', 'tesseract', 'yaml'].map(name => `public/licenses/${name}.txt`)]
 for (const file of notices) {
     assert.deepEqual(readFileSync(join(deps, '@volverjs/ai', file)), readFileSync(file), `Missing or changed notice: ${file}`)
 }
@@ -54,9 +54,20 @@ for (const model of [translator, encoder, new RemoveBackground({ modelPath }), n
 }`)
 run(process.execPath, [smoke])
 assert(!readdirSync(join(deps, '@volverjs/ai'), { recursive: true }).some(file => /\.(?:wasm|onnx|traineddata(?:\.gz)?)$/.test(file)))
+const pdfTest = join(app, 'documents.mjs')
+writeFileSync(pdfTest, readFileSync(new URL('./documents.mjs', import.meta.url)))
+assert(!existsSync(join(deps, '@embedpdf/pdfium')))
+assert(existsSync(join(deps, '.bin/volver-ai')))
+assert(statSync(join(deps, '@volverjs/ai/dist/node/pdf.js')).size < 1000000, 'PDFium must stay external')
+run(process.execPath, [pdfTest, resolve('node_modules/@embedpdf/pdfium/dist/pdfium.wasm')])
 const entry = join(app, 'check.ts')
 const check = () => run('tsc', ['--ignoreConfig', '--strict', '--module', 'esnext', '--moduleResolution', 'bundler', '--target', 'es2022', '--noEmit', entry])
-const core = `import { Embedding, LanguageDetector, SemanticSearch, Transcription, Translator, RemoveBackground, formatTranscript, getLanguageDetectionCapabilities, getTranslationCapabilities, models, startMicrophone } from '@volverjs/ai'
+const core = `import { DocumentReader, type DocumentPage } from '@volverjs/ai/documents'
+const pdf = new DocumentReader({ ocr: 'auto', language: 'en', assetBaseUrl: '/models' })
+const pages: AsyncIterable<DocumentPage> = pdf.read(new Blob(), { preview: true })
+// @ts-expect-error PDF inputs are local, not URLs.
+pdf.read('https://example.org/doc.pdf')
+import { Embedding, LanguageDetector, SemanticSearch, Transcription, Translator, RemoveBackground, formatTranscript, getLanguageDetectionCapabilities, getTranslationCapabilities, models, startMicrophone } from '@volverjs/ai'
 import { Ocr, ocrAssets, type OcrResult, type OcrTranslation, resolveSourceLanguage, translateOcr } from '@volverjs/ai'
 import { prepareDocument, startCamera, type DocumentCorners } from '@volverjs/ai'
 const camera = await startCamera(document.createElement('video'), { facingMode: 'environment' })
@@ -125,7 +136,8 @@ symlinkSync(realpathSync('node_modules/vue'), join(deps, 'vue'), 'junction')
 writeFileSync(entry, `${core}
 import { useEmbedding, useLanguageDetector, useMicrophone, useSemanticCombobox, useSemanticSearch, useTranscription, useTranslator, useRemoveBackground } from '@volverjs/ai/vue'
 import { ref } from 'vue'
-import { useCamera, useOcr, useOcrTranslator } from '@volverjs/ai/vue'
+import { useCamera, useDocumentReader, useOcr, useOcrTranslator } from '@volverjs/ai/vue'
+const documentPage: DocumentPage | undefined = await useDocumentReader().read(new Blob(), { page: 1 })
 const uiCamera = useCamera()
 await uiCamera.start(document.createElement('video'))
 const captured: Blob | undefined = await uiCamera.capture()
@@ -164,7 +176,7 @@ const url: string | undefined = cutouts.predict(ref('blob:local'), { refineEdges
 const batch: AsyncIterable<{ index: number, output: Blob }> = cutouts.predictBatch([image], { refineEdges: true })`)
 check()
 const precompile = process.argv[2] === '--browser' && process.argv[4] === '--precompile'
-writeFileSync(join(app, 'index.html'), `<!doctype html><meta charset="utf-8"><button id="recovery">Test interrupted loading first</button> <button id="native">Test native</button> <button id="detect">Detect and translate</button> <label>English speech <input type="file" accept="audio/*" id="audio"></label> <button id="transcribe">Test transcription</button> <button id="wasm">Test WASM</button> <button id="webgpu">Test GPU</button> <button id="concurrent">Test concurrent canvas</button> <button id="ocr">Test OCR</button> <button id="semantic">Test semantic search</button> <button id="bench100">Benchmark 100</button> <button id="bench1000">Benchmark 1000</button> <button id="bench10000">Benchmark 10000</button> <button id="restore">Test IndexedDB 10000</button> ${precompile ? '<button id="precompiled">Test precompiled index</button>' : ''}<output></output><pre></pre><script type="module" src="/browser.mjs"></script>`)
+writeFileSync(join(app, 'index.html'), `<!doctype html><meta charset="utf-8"><button id="recovery">Test interrupted loading first</button> <button id="native">Test native</button> <button id="detect">Detect and translate</button> <label>English speech <input type="file" accept="audio/*" id="audio"></label> <button id="transcribe">Test transcription</button> <button id="wasm">Test WASM</button> <button id="webgpu">Test GPU</button> <button id="concurrent">Test concurrent canvas</button> <button id="ocr">Test OCR</button> <label>Local PDF <input id="document" type="file" accept="application/pdf"></label> <button id="pdf">Test PDF</button> <button id="semantic">Test semantic search</button> <button id="bench100">Benchmark 100</button> <button id="bench1000">Benchmark 1000</button> <button id="bench10000">Benchmark 10000</button> <button id="restore">Test IndexedDB 10000</button> ${precompile ? '<button id="precompiled">Test precompiled index</button>' : ''}<output></output><pre></pre><script type="module" src="/browser.mjs"></script>`)
 writeFileSync(join(app, 'browser.mjs'), readFileSync(new URL('./browser.mjs', import.meta.url)))
 writeFileSync(join(app, 'search-sample.json'), readFileSync(new URL('./fixtures/search-sample.json', import.meta.url)))
 writeFileSync(join(app, 'search-catalog.json'), readFileSync(new URL('./fixtures/search-catalog.json', import.meta.url)))
@@ -172,7 +184,7 @@ writeFileSync(join(app, 'searchBenchmark.mjs'), readFileSync(new URL('./searchBe
 await build({ root: app, configFile: false, logLevel: 'warn' })
 const output = join(app, 'dist')
 const assets = readdirSync(join(output, 'assets'))
-for (const name of ['translator', 'removeBackground', 'embedding', 'languageDetector', 'transcription', 'ocr', 'documentScan']) {
+for (const name of ['translator', 'removeBackground', 'embedding', 'languageDetector', 'transcription', 'ocr', 'documentScan', 'pdf']) {
     const worker = assets.find(file => file.startsWith(`${name}-`) && file.endsWith('.js'))
     assert(worker, `Missing ${name} worker`)
     assert(statSync(join(output, 'assets', worker)).size < 2_000_000, 'Unexpected inline model or WASM binary')
@@ -188,6 +200,11 @@ writeFileSync(entry, `import { Buffer } from 'node:buffer'
 import { Embedding, SemanticSearch, RemoveBackground, type NodeEmbeddingModel, type NodeImageModel, type SearchResult } from '@volverjs/ai/node'
 import { createGlossary, LanguageDetector, resolveSourceLanguage, Translator, type LanguagePrediction, type NodeTranslationModel, type TranslationResult } from '@volverjs/ai/node'
 import { Ocr, type OcrResult, Transcription, type Transcript, formatTranscript, transcriptionLanguages } from '@volverjs/ai/node'
+import { DocumentReader, type DocumentPage } from '@volverjs/ai/node'
+const documents = new DocumentReader({ modelPath: './models', ocr: 'auto', language: 'it' })
+const pages: AsyncIterable<DocumentPage> = documents.read(Buffer.alloc(10), { preview: true })
+// @ts-expect-error Never open a client-supplied path.
+documents.read('user.pdf')
 const ocr = new Ocr({ language: 'it', modelPath: './models' })
 const page: OcrResult = (await ocr.recognize(Buffer.alloc(10), { layout: 'line', rotation: 90 })).output
 const speech = new Transcription({ model: 'Xenova/whisper-tiny' })
@@ -316,7 +333,7 @@ if (process.argv[2] === '--browser') {
         }
         let file = join(output, path)
         if (path.startsWith('/models/')) {
-            const visionAsset = /^\/models\/ocr\/(?:tesseract-core-lstm\.wasm|(?:ita|eng)\.traineddata\.gz)$/.test(path)
+            const visionAsset = path === '/models/pdfium.wasm' || /^\/models\/ocr\/(?:tesseract-core-lstm\.wasm|(?:ita|eng)\.traineddata\.gz)$/.test(path)
             if (!visionAsset && !/^\/models\/Xenova\/(?:modnet|opus-mt-en-it|paraphrase-multilingual-MiniLM-L12-v2|whisper-tiny)\/resolve\/[a-f0-9]{40}\/(?:onnx\/)?[\w-]+\.(?:json|onnx)$/.test(path)) {
                 res.writeHead(400).end()
                 return
