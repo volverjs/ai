@@ -77,6 +77,19 @@ it('disables ONNX POSIX telemetry before native initialization without changing 
 
 const whisper = 'Xenova/whisper-tiny'
 
+it('distinguishes unsupported images from upload limits before starting either image engine', async () => {
+    const reader = new Ocr({ language: 'en' })
+    const remover = new RemoveBackground()
+    const oversized = new Uint8Array(25 * 1024 * 1024 + 1)
+    for (const run of [reader.recognize.bind(reader), remover.predict.bind(remover)]) {
+        await expect(run(Buffer.from('<svg/>'))).rejects.toMatchObject({ name: 'TypeError', code: 'ERR_AI_IMAGE_INVALID' })
+        await expect(run(new Uint8Array())).rejects.toMatchObject({ name: 'RangeError', code: 'ERR_AI_IMAGE_INVALID' })
+        await expect(run(oversized)).rejects.toMatchObject({ name: 'RangeError', code: 'ERR_AI_IMAGE_LIMIT' })
+    }
+    await expect(remover.predictBatch([oversized]).next()).rejects.toMatchObject({ code: 'ERR_AI_IMAGE_LIMIT' })
+    expect(fork).not.toHaveBeenCalled()
+})
+
 it('bounds media inputs, rejects paths and checks languages before starting either engine', async () => {
     expect(() => new Ocr({ language: 'fr' as never })).toThrow(RangeError)
     expect(() => new Transcription({ model: english as never })).toThrow(RangeError)

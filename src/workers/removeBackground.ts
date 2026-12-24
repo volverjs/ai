@@ -1,8 +1,9 @@
 import type { ImageProcessor, PreTrainedModel } from '@huggingface/transformers'
 import type { RemoveBackgroundInitEvent, RemoveBackgroundInputEvent, RemoveBackgroundPredictEvent } from '../types'
 import { AutoImageProcessor, AutoModel } from '@huggingface/transformers'
+import { checkImageBytes, ImageInputError, MAX_IMAGE_BYTES } from '../imageErrors'
 import { modelInfo } from '../models'
-import { MAX_IMAGE_BYTES, RemoveBackgroundAction, WorkerStatus } from '../types'
+import { RemoveBackgroundAction, WorkerStatus } from '../types'
 import { createImageQueue, decodeImage } from './image'
 import { segment } from './imageMatte'
 import { refineMatte, sourceAlpha } from './refineEdges'
@@ -30,29 +31,38 @@ const init = async (options: RemoveBackgroundInitEvent) => {
     postMessage({ status: WorkerStatus.Ready })
 }
 
+const fetchFailure = (): never => {
+    // Fetch and stream errors may include the full URL, including credentials or query parameters.
+    throw new Error('Cannot fetch image')
+}
+
 const readImage = async (url: string, signal: AbortSignal) => {
-    const response = await fetch(url, { signal })
-    if (!response.ok || !response.body) {
-        await response.body?.cancel()
+    const response = await fetch(url, { signal }).catch(fetchFailure)
+    if (!response.ok) {
+        void response.body?.cancel().catch(() => undefined)
         throw new Error(`Cannot read image (HTTP ${response.status})`)
+    }
+    if (!response.body) {
+        throw new ImageInputError('empty')
     }
     // Content-Length may be missing or may describe compressed bytes.
     const reader = response.body.getReader()
     const chunks: BlobPart[] = []
     let size = 0
     while (true) {
-        const { done, value } = await reader.read()
+        const { done, value } = await reader.read().catch(fetchFailure)
         if (done) {
             break
         }
         size += value.byteLength
         if (size > MAX_IMAGE_BYTES) {
-            await reader.cancel()
-            throw new RangeError('Image exceeds 25 MiB')
+            void reader.cancel().catch(() => undefined)
+            throw new ImageInputError('bytes')
         }
         chunks.push(value)
     }
     signal.throwIfAborted()
+    checkImageBytes(size)
     return new Blob(chunks, { type: response.headers.get('content-type') ?? '' })
 }
 

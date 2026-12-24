@@ -75,10 +75,12 @@ Then you can import and instantiate the AI functionality you need.
 import { RemoveBackground, Translator } from '@volverjs/ai'
 
 const translator = new Translator({ model: 'Xenova/opus-mt-en-it' })
-const removeBackground = new RemoveBackground()
+const removeBackground = new RemoveBackground({ model: 'Xenova/modnet' })
 ```
 
-These defaults use a dedicated [Web Worker](https://developer.mozilla.org/en-US/docs/Web/API/Worker) per instance. Reuse an instance to avoid loading the same model into memory multiple times. Native translation does not create a worker.
+Use `Xenova/modnet` for human portraits (the default) and `BritishWerewolf/U-2-Netp` for a prominent product, vehicle or pet. The library does not choose a model by inspecting the picture.
+
+These examples use a dedicated [Web Worker](https://developer.mozilla.org/en-US/docs/Web/API/Worker) per instance. Reuse an instance to avoid loading the same model into memory multiple times. Native translation does not create a worker.
 
 ### Model initialization
 
@@ -343,7 +345,9 @@ Version 0.5.0 adds `@volverjs/ai/node` for servers and local scripts. Use Node 2
 ONNXRUNTIME_NODE_INSTALL=skip pnpm add @huggingface/transformers@4.3.2 sharp@0.35.6
 ```
 
-Provision the [pinned model files](docs/contents/remove-background.md#run-on-a-node-server) in a trusted, read-only directory. The runtime does not fetch missing models. Input is encoded `Buffer` or `Uint8Array` data, not a path or URL.
+For products, vehicles or pets, select `BritishWerewolf/U-2-Netp` explicitly. Omitting `model` selects `Xenova/modnet` for human portraits. Provision the [pinned model files](docs/contents/remove-background.md#run-on-a-node-server) in a trusted, read-only directory. The runtime does not fetch missing models. Input is encoded `Buffer` or `Uint8Array` data, not a path or URL.
+
+From 0.6.1, [image input errors](docs/contents/remove-background.md#handle-image-input-errors) have a stable `code`: `ERR_AI_IMAGE_LIMIT` for known byte or pixel limits, `ERR_AI_IMAGE_ASPECT_RATIO` for incompatible model input proportions and `ERR_AI_IMAGE_INVALID` for unsupported or undecodable input. Use the same codes in the browser. Image OCR checks size and format without the model aspect-ratio restriction.
 
 ```typescript
 import { readFile, writeFile } from 'node:fs/promises'
@@ -602,9 +606,9 @@ Pass a `File`, `Blob` or image URL string to `predict`. File and Blob inputs req
 ```typescript
 import { RemoveBackground } from '@volverjs/ai'
 
-const sourceImageURL = 'https://example.com/image.jpg'
+const sourceImageURL = '/photos/product.jpg'
 
-const removeBackground = new RemoveBackground()
+const removeBackground = new RemoveBackground({ model: 'BritishWerewolf/U-2-Netp' })
 const result = await removeBackground.predict(sourceImageURL)
 ```
 
@@ -661,7 +665,7 @@ Bind a canvas on the first `init` or `predict` call of a fresh instance. Use a s
 
 ```typescript
 const canvas = document.getElementById('canvas') as HTMLCanvasElement
-const canvasRemover = new RemoveBackground()
+const canvasRemover = new RemoveBackground({ model: 'BritishWerewolf/U-2-Netp' })
 await canvasRemover.predict(sourceImageURL, { canvas })
 ```
 
@@ -677,8 +681,8 @@ If you are using Vue.js, you can use the Composition API to create a reactive ba
 import { useRemoveBackground } from '@volverjs/ai/vue'
 import { ref } from 'vue'
 
-const sourceImageURL = ref('https://example.com/image.jpg')
-const { predict } = useRemoveBackground()
+const sourceImageURL = ref('/photos/dog.jpg')
+const { predict } = useRemoveBackground({ model: 'BritishWerewolf/U-2-Netp' })
 const { resultUrl } = predict(sourceImageURL)
 </script>
 
@@ -696,9 +700,9 @@ To use a canvas element, pass the canvas element to the `predict` method.
 import { useRemoveBackground } from '@volverjs/ai/vue'
 import { ref } from 'vue'
 
-const sourceImageURL = ref('https://example.com/image.jpg')
+const sourceImageURL = ref('/photos/portrait.jpg')
 const canvasEl = ref<HTMLCanvasElement>()
-const { predict } = useRemoveBackground()
+const { predict } = useRemoveBackground({ model: 'Xenova/modnet' })
 predict(sourceImageURL, {
     canvas: canvasEl
 })
@@ -714,6 +718,7 @@ By default, a new worker is created for each `useRemoveBackground` call. You can
 
 ```typescript
 const { predict } = useRemoveBackground({
+    model: 'Xenova/modnet',
     global: true
 })
 ```
@@ -728,7 +733,7 @@ watch(progress, files => console.log({ ...files }), { deep: true })
 To initialize the model manually, you can use the `init` method.
 
 ```typescript
-const { init } = useRemoveBackground()
+const { init } = useRemoveBackground({ model: 'Xenova/modnet' })
 const canvasEl = ref<HTMLCanvasElement>()
 onMounted(() => {
     init({
@@ -744,9 +749,9 @@ Below is a complete example of a Vue.js component that uses the `useRemoveBackgr
 import { useRemoveBackground } from '@volverjs/ai/vue'
 import { ref, watch } from 'vue'
 
-const sourceImageURL = ref('https://example.com/image.jpg')
+const sourceImageURL = ref('/photos/product.jpg')
 const canvasEl = ref<HTMLCanvasElement>()
-const { predict } = useRemoveBackground()
+const { predict } = useRemoveBackground({ model: 'BritishWerewolf/U-2-Netp' })
 const {
     // Ref<Blob | undefined>
     // the processed image blob
@@ -903,8 +908,8 @@ See [GitHub Releases](https://github.com/volverjs/ai/releases) for published ver
 
 ### 0.6.1: Image diagnostics
 
-- [ ] Distinguish image size and aspect-ratio limits from malformed or unsupported images with stable error codes. Keep upload limits and avoid forwarding decoder diagnostics.
-- [ ] Make model selection explicit in examples: MODNet for portraits, U²-Netp for general subjects. Keep the existing default for compatibility and test optional edge refinement on hard contours.
+- [x] Distinguish image size and aspect-ratio limits from malformed or unsupported images with [stable error codes](docs/contents/remove-background.md#handle-image-input-errors). Keep upload limits and avoid forwarding decoder diagnostics.
+- [x] Make model selection explicit in examples: MODNet for portraits, U²-Netp for general subjects. Keep the existing default and [check optional refinement on hard contours](test/RELEASE.md#061-image-diagnostics).
 
 ### Before 0.7.0: Mask interoperability
 

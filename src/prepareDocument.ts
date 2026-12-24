@@ -31,7 +31,7 @@ export const prepareDocument = async (image: Blob, { corners = fullPage, rotatio
                     resolve(data.output)
                 }
                 else {
-                    reject(data.error)
+                    reject(data.code ? Object.assign(data.error, { code: data.code }) : data.error)
                 }
             })
             worker.addEventListener('error', event => reject(event.error ?? new Error('Document preparation failed')))

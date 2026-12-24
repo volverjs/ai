@@ -5,8 +5,8 @@ import type { Result } from './protocol.js'
 import type { RuntimeOptions } from './runtime.js'
 import { Buffer } from 'node:buffer'
 import { isFloat32Array, isUint8Array } from 'node:util/types'
+import { checkImageBytes, InvalidImageType } from '../imageErrors.js'
 import { checkLength, checkSamples, transcriptionLanguage } from '../speech.js'
-import { MAX_IMAGE_BYTES } from '../types/removeBackground.js'
 import { MAX_AUDIO_BYTES } from '../types/transcription.js'
 import { ModelRuntime } from './runtime.js'
 import { parseWave } from './wave.js'
@@ -22,11 +22,9 @@ const jpeg = Buffer.from('ffd8ff', 'hex')
 
 export const checkImage = (source: Uint8Array) => {
     if (!isUint8Array(source)) {
-        throw new TypeError('Pass encoded image bytes, not a path or URL')
+        throw new InvalidImageType('Pass encoded image bytes, not a path or URL')
     }
-    if (!source.byteLength || source.byteLength > MAX_IMAGE_BYTES) {
-        throw new RangeError('Choose a non-empty image of at most 25 MiB')
-    }
+    checkImageBytes(source.byteLength)
 }
 
 export const copyImage = (source: Uint8Array) => {
@@ -35,7 +33,7 @@ export const copyImage = (source: Uint8Array) => {
         || (bytes.toString('latin1', 0, 4) === 'RIFF' && bytes.toString('latin1', 8, 12) === 'WEBP')) {
         return bytes
     }
-    throw new TypeError('Provide a PNG, JPEG or WebP image')
+    throw new InvalidImageType('Provide a PNG, JPEG or WebP image')
 }
 
 export class Ocr extends ModelRuntime {

@@ -69,7 +69,8 @@ const pages: AsyncIterable<DocumentPage> = pdf.read(new Blob(), { preview: true 
 pdf.read('https://example.org/doc.pdf')
 import { Embedding, LanguageDetector, SemanticSearch, Transcription, Translator, RemoveBackground, formatTranscript, getLanguageDetectionCapabilities, getTranslationCapabilities, models, startMicrophone } from '@volverjs/ai'
 import { Ocr, ocrAssets, type OcrResult, type OcrTranslation, resolveSourceLanguage, translateOcr } from '@volverjs/ai'
-import { prepareDocument, startCamera, type DocumentCorners } from '@volverjs/ai'
+import { prepareDocument, startCamera, type DocumentCorners, type ImageErrorCode } from '@volverjs/ai'
+const imageErrors: Record<ImageErrorCode, string> = { ERR_AI_IMAGE_INVALID: 'Replace', ERR_AI_IMAGE_LIMIT: 'Resize', ERR_AI_IMAGE_ASPECT_RATIO: 'Crop' }
 const camera = await startCamera(document.createElement('video'), { facingMode: 'environment' })
 const pageCorners: DocumentCorners = [{x: 0.1, y: 0}, {x: 0.9, y: 0}, {x: 1, y: 1}, {x: 0, y: 1}]
 const scan: Blob = await prepareDocument(await camera.capture(), { corners: pageCorners, enhance: true })
@@ -197,7 +198,10 @@ console.log('PASS: independent core types, Vue types, Vite bundle and worker ass
 mkdirSync(join(deps, '@types'))
 symlinkSync(realpathSync('node_modules/@types/node'), join(deps, '@types/node'), 'junction')
 writeFileSync(entry, `import { Buffer } from 'node:buffer'
-import { Embedding, SemanticSearch, RemoveBackground, type NodeEmbeddingModel, type NodeImageModel, type SearchResult } from '@volverjs/ai/node'
+import { Embedding, SemanticSearch, RemoveBackground, type ImageErrorCode, type NodeEmbeddingModel, type NodeImageModel, type SearchResult } from '@volverjs/ai/node'
+const imageLimit: ImageErrorCode = 'ERR_AI_IMAGE_LIMIT'
+// @ts-expect-error Queue overload is not an image input error.
+const busy: ImageErrorCode = 'ERR_AI_BUSY'
 import { createGlossary, LanguageDetector, resolveSourceLanguage, Translator, type LanguagePrediction, type NodeTranslationModel, type TranslationResult } from '@volverjs/ai/node'
 import { Ocr, type OcrResult, Transcription, type Transcript, formatTranscript, transcriptionLanguages } from '@volverjs/ai/node'
 import { DocumentReader, type DocumentPage } from '@volverjs/ai/node'

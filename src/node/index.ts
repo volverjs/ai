@@ -16,6 +16,7 @@ import { checkImage, copyImage } from './media.js'
 import { ModelRuntime } from './runtime.js'
 
 export { createGlossary } from '../glossary.js'
+export type { ImageErrorCode } from '../imageErrors.js'
 export { type IndexData, InvalidIndexError } from '../indexSnapshot.js'
 export { embeddingIdentity } from '../models.js'
 export { ocrAssets } from '../ocrAssets.js'

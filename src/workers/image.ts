@@ -1,16 +1,36 @@
-import type { OcrRotation } from '../types'
-import { MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE } from '../types'
+import type { OcrRotation, WorkerErrorEvent } from '../types'
+import { checkImageDimensions, ImageInputError } from '../imageErrors'
+import { WorkerStatus } from '../types'
 import { reportError } from './common'
 
+export const reportImageError = (error: unknown, fallback: string, key?: string) => {
+    if (error instanceof ImageInputError) {
+        // Structured cloning drops custom properties on Error instances.
+        postMessage({ status: WorkerStatus.Error, key, error: new RangeError(error.message), code: error.code } satisfies WorkerErrorEvent)
+        return
+    }
+    reportError(error, fallback, key)
+}
+
 export const decodeImage = async (input: Blob, signal: AbortSignal, options?: { background: 'white', rotation: OcrRotation }) => {
-    const bitmap = await createImageBitmap(input)
+    let bitmap: ImageBitmap
+    try {
+        bitmap = await createImageBitmap(input)
+    }
+    catch (error) {
+        signal.throwIfAborted()
+        // Chromium also uses InvalidStateError when the bitmap cannot be allocated.
+        if (error instanceof DOMException && (error.name === 'InvalidStateError' || error.name === 'EncodingError')
+            && !error.message.endsWith('The ImageBitmap could not be allocated.')) {
+            throw new ImageInputError('decode')
+        }
+        throw new Error('Image decoder failed')
+    }
     let canvas: OffscreenCanvas | undefined
     try {
         signal.throwIfAborted()
         const { width, height } = bitmap
-        if (width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE || width * height > MAX_IMAGE_PIXELS) {
-            throw new RangeError('Image exceeds 16,777,216 pixels or 8,192 pixels per side')
-        }
+        checkImageDimensions(width, height)
         const angle = options?.rotation ?? 0
         const swap = angle === 90 || angle === 270
         canvas = new OffscreenCanvas(swap ? height : width, swap ? width : height)
@@ -57,7 +77,7 @@ export const createImageQueue = <T extends { key: string }>(run: (request: T, si
             }
             catch (error) {
                 if (!controller.signal.aborted) {
-                    reportError(error, 'Image processing failed', key)
+                    reportImageError(error, 'Image processing failed', key)
                 }
             }
             finally {

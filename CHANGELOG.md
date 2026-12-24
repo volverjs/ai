@@ -138,3 +138,13 @@ All notable changes to this project will be documented in this file.
 - Read local PDF files page by page in browsers and Node.js. Extract embedded text, optionally recognize scans in Italian or English, and inspect text sources, word boxes and page previews.
 - Review one page at a time with `useDocumentReader` in Vue. In the document playground, zoom in on the original, switch pages without losing edits and export approved text without uploading the PDF.
 - Install pinned PDFium, OCR and Node model assets with `volver-ai models install` and check them offline with `volver-ai models verify`. Inference on Node still makes no model downloads.
+
+## 0.6.1 - 2026-12-24
+
+### Added
+
+- Background removal now reports whether to reduce the image size, change the aspect ratio or replace an invalid file. Image OCR uses the same size and format errors. Check `error.code` in browser, Vue and Node.js applications instead of matching decoder messages.
+
+### Fixed
+
+- Browser background removal rejects empty downloads before decoding and no longer forwards fetch or stream error messages that can contain private URLs.

@@ -19,7 +19,9 @@ for (const language of ['it', 'en']) {
     const webp = await input.clone().rotate(270).webp({ lossless: true }).toBuffer()
     try {
         await Promise.all([reader.init(), reader.init()])
-        await assert.rejects(reader.recognize(png.subarray(0, 20)), /Cannot read the image/)
+        await assert.rejects(reader.recognize(png.subarray(0, 20)), { code: 'ERR_AI_IMAGE_INVALID', message: 'Cannot decode the image. Choose a valid, supported image.' })
+        const tall = await sharp({ create: { width: 8, height: 8193, channels: 3, background: 'white' } }).jpeg().toBuffer()
+        await assert.rejects(reader.recognize(tall), { code: 'ERR_AI_IMAGE_LIMIT' })
         const aborted = new AbortController()
         const cancelled = reader.recognize(png, { signal: aborted.signal })
         aborted.abort()

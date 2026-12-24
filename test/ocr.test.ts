@@ -51,8 +51,8 @@ it('rejects invalid language, asset roots, URLs, files, layouts and pre-aborts b
     }
     const reader = new Ocr({ language: 'en' })
     await expect(reader.recognize('https://example.org' as unknown as Blob)).rejects.toThrow(TypeError)
-    await expect(reader.recognize(new Blob(['svg'], { type: 'image/svg+xml' }))).rejects.toThrow(TypeError)
-    await expect(reader.recognize(new Blob([], { type: 'image/png' }))).rejects.toThrow(RangeError)
+    await expect(reader.recognize(new Blob(['svg'], { type: 'image/svg+xml' }))).rejects.toMatchObject({ name: 'TypeError', code: 'ERR_AI_IMAGE_INVALID' })
+    await expect(reader.recognize(new Blob([], { type: 'image/png' }))).rejects.toMatchObject({ name: 'RangeError', code: 'ERR_AI_IMAGE_INVALID' })
     const oversized = new Blob(['x'], { type: 'image/jpeg' })
     Object.defineProperty(oversized, 'size', { value: MAX_IMAGE_BYTES + 1 })
     await expect(reader.recognize(oversized)).rejects.toThrow(RangeError)
@@ -87,6 +87,29 @@ it('retries a failed download, ignores stale results and rejects work on termina
     reader.terminate()
     await expect(b).rejects.toMatchObject({ name: 'InvalidStateError' })
     await expect(reader.recognize(image)).rejects.toMatchObject({ name: 'InvalidStateError' })
+})
+
+it('keeps the image code on the Vue error ref and clears it on a successful retry', async () => {
+    const workers = captureWorkers()
+    const scope = effectScope()
+    const reader = scope.run(() => useOcr({ language: 'it' }))!
+    try {
+        const failed = reader.recognize(image)
+        const [worker] = workers
+        worker.emit(ready)
+        await Promise.resolve()
+        worker.emit({ status: 'error', key: worker.messages[1].key, error: new RangeError('Too wide'), code: 'ERR_AI_IMAGE_LIMIT' })
+        expect(await failed).toBeUndefined()
+        expect(reader.error.value).toMatchObject({ code: 'ERR_AI_IMAGE_LIMIT' })
+        const retry = reader.recognize(image)
+        await Promise.resolve()
+        worker.emit({ status: 'result', key: worker.messages[2].key, output })
+        expect(await retry).toEqual(output)
+        expect(reader.error.value).toBeUndefined()
+    }
+    finally {
+        scope.stop()
+    }
 })
 
 it('pools OCR by language and asset root, not by result or Vue scope', async () => {

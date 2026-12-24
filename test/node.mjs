@@ -15,6 +15,8 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="384" height="256">
 </svg>`
 const fixture = sharp(Buffer.from(svg))
 const png = await fixture.clone().png().toBuffer()
+const truncated = png.subarray(0, png.indexOf('IDAT') + 20)
+assert.equal((await sharp(truncated).metadata()).width, width)
 const jpeg = await fixture.clone().withMetadata({ orientation: 6 }).jpeg().toBuffer()
 const webp = await fixture.clone().webp().toBuffer()
 const frames = Buffer.alloc(64 * 128 * 3).fill(255, 0, 64 * 64 * 3)
@@ -29,6 +31,7 @@ assert.equal((await sharp(singleFrame).metadata()).pages, 1)
 const apng = Buffer.concat([png.subarray(0, 33), Buffer.from('000000086163544c0000000200000000f38d9370', 'hex'), png.subarray(33)])
 const wide = await sharp({ create: { width: 8193, height: 8, channels: 3, background: 'white' } }).png().toBuffer()
 const strip = await sharp({ create: { width: 512, height: 1, channels: 3, background: 'white' } }).png().toBuffer()
+const oversized = await sharp({ create: { width: 4097, height: 4096, channels: 3, background: 'white' } }).png().toBuffer()
 
 const verify = async (result, format, rotated = false) => {
     assert.equal(result.status, 'result')
@@ -65,9 +68,13 @@ for (const model of ['BritishWerewolf/U-2-Netp', 'Xenova/modnet']) {
         await second
         const initialized = performance.now()
         assert(remover.ready)
-        for (const invalid of [png.subarray(0, 10), wide, strip, animated, singleFrame, apng]) {
-            await assert.rejects(remover.predict(invalid), /Cannot process/)
+        for (const invalid of [png.subarray(0, 10), truncated, animated, singleFrame, apng]) {
+            await assert.rejects(remover.predict(invalid), { code: 'ERR_AI_IMAGE_INVALID', message: 'Cannot decode the image. Choose a valid, supported image.' })
         }
+        for (const input of [wide, oversized]) {
+            await assert.rejects(remover.predict(input), { code: 'ERR_AI_IMAGE_LIMIT', message: /16,777,216 pixels/ })
+        }
+        await assert.rejects(remover.predictBatch([strip]).next(), { code: 'ERR_AI_IMAGE_ASPECT_RATIO' })
         const copy = Buffer.from(png)
         const a = remover.predict(copy)
         copy.fill(0)

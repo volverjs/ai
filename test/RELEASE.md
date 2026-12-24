@@ -1,5 +1,13 @@
 # Release checks
 
+## 0.6.1: Image diagnostics
+
+Run `pnpm build`, `pnpm test:package` and `pnpm test:node /trusted/models` with both pinned cutout models. Check that empty, unsupported, truncated and animated inputs fail separately from byte, pixel and model resize limits. A failed prediction must not break later work. Run the [Node media checks](#050-node-inference-and-detection) for both OCR languages. When updating Sharp, verify that its native pixel guard still reports `ERR_AI_IMAGE_LIMIT` through the public API.
+
+Run `pnpm bench:vision /trusted/models` with Node 22 and 24. This exercises the TypeScript sources directly, without Vite. On 2026-12-24, Node 22.16.0 and 24.15.0 produced identical segmentation and refinement scores on all four [synthetic fixtures](VISION.md#reproduce-the-offline-benchmark) with both models.
+
+On 2026-12-24, a local macOS ARM64 comparison against 0.6.0 used a synthetic product with a handle opening, highlights and hard edges. For each of MODNet and U²-Netp, the PNG, EXIF-rotated JPEG and partially transparent PNG inputs produced byte-identical PNG results across versions with refinement off and on (12 comparisons). Omitting the model matched explicit MODNet. This checks compatibility, not segmentation accuracy on real photographs.
+
 ## 0.6.0: Document reader
 
 Run `pnpm build` and `pnpm test:package`. Before installing any native peer the consumer exercises the CLI and the real PDFium WASM from the locked development package, including page rotation, bounding boxes, cancellation, corrupted assets, missing OCR, malformed input and a 101-page file. No PDF engine binary or document fixture belongs in the tarball.

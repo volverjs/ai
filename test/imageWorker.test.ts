@@ -246,16 +246,64 @@ it('releases temporary resources and reuses the worker after draw, inference and
     expect(encode).toHaveBeenCalledOnce()
 })
 
-it('cancels a rejected response without including the URL in the error', async () => {
-    const cancel = vi.fn()
+it('keeps the HTTP status without exposing the URL or cancellation diagnostics', async () => {
+    const cancel = vi.fn().mockRejectedValue(new Error('private stream details'))
     fetchImage.mockResolvedValueOnce(new Response(new ReadableStream({ cancel }), { status: 404 }))
     await expect(setup().predict('/image?private=1')).rejects.toMatchObject({ message: 'Cannot read image (HTTP 404)' })
     expect(cancel).toHaveBeenCalledOnce()
     expect(decode).not.toHaveBeenCalled()
 })
 
-it('enforces the actual byte count with no Content-Length before decoding', async () => {
-    const cancel = vi.fn()
+it.each([200, 204])('rejects empty HTTP %i images before decoding', async (status) => {
+    const body = status === 204 ? null : new ReadableStream({ start: controller => controller.close() })
+    fetchImage.mockResolvedValueOnce(new Response(body, { status }))
+    await expect(setup().predict('empty')).rejects.toMatchObject({ code: 'ERR_AI_IMAGE_INVALID' })
+    expect(decode).not.toHaveBeenCalled()
+})
+
+it.each(['fetch', 'stream'])('redacts %s failures without treating them as invalid images', async (stage) => {
+    const error = new TypeError('Network failure at /photo?private=1')
+    if (stage === 'fetch') {
+        fetchImage.mockRejectedValueOnce(error)
+    }
+    else {
+        fetchImage.mockResolvedValueOnce(new Response(new ReadableStream({ pull: controller => controller.error(error) })))
+    }
+    const remover = setup()
+    const failure = remover.predict('/photo?private=1')
+    await expect(failure).rejects.toMatchObject({ message: 'Cannot fetch image' })
+    await expect(failure).rejects.not.toHaveProperty('code')
+    expect(decode).not.toHaveBeenCalled()
+    await expect(remover.predict('valid')).resolves.toMatchObject({ status: 'result' })
+})
+
+it('reports a safe decode error across the worker boundary and can retry', async () => {
+    const remover = setup()
+    decode.mockRejectedValueOnce(new DOMException('private input details', 'InvalidStateError'))
+    await expect(remover.predict('invalid')).rejects.toMatchObject({
+        code: 'ERR_AI_IMAGE_INVALID',
+        message: 'Cannot decode the image. Choose a valid, supported image.',
+    })
+    expect(runtime.process).not.toHaveBeenCalled()
+    await expect(remover.predict('valid')).resolves.toMatchObject({ status: 'result' })
+})
+
+it.each([
+    new RangeError('allocation failure: private details'),
+    new DOMException('The ImageBitmap could not be allocated.', 'InvalidStateError'),
+])('keeps $name allocation failures separate from invalid inputs without leaking details', async (error) => {
+    decode.mockRejectedValueOnce(error)
+    const failure = setup().predict('valid')
+    await expect(failure).rejects.toMatchObject({ message: 'Image decoder failed' })
+    await expect(failure).rejects.not.toHaveProperty('code')
+})
+
+it.each([false, true])('enforces the actual byte count before decoding even if cancellation rejects (%s)', async (rejectCancel) => {
+    const cancel = vi.fn(async () => {
+        if (rejectCancel) {
+            throw new Error('private stream details')
+        }
+    })
     const chunk = new Uint8Array(1024 * 1024)
     let read = 0
     const body = new ReadableStream({
@@ -270,21 +318,21 @@ it('enforces the actual byte count with no Content-Length before decoding', asyn
         cancel,
     })
     fetchImage.mockResolvedValueOnce(new Response(body))
-    await expect(setup().predict('large')).rejects.toThrow('25 MiB')
+    await expect(setup().predict('large')).rejects.toMatchObject({ code: 'ERR_AI_IMAGE_LIMIT', message: expect.stringContaining('25 MiB') })
     expect(cancel).toHaveBeenCalledOnce()
     expect(decode).not.toHaveBeenCalled()
 })
 
 it.each([[8193, 10], [10, 8193], [4096, 4097]])('rejects a %i by %i bitmap before allocating a canvas', async (width, height) => {
     decode.mockResolvedValueOnce({ width, height, close })
-    await expect(setup().predict('large')).rejects.toThrow('pixels')
+    await expect(setup().predict('large')).rejects.toMatchObject({ code: 'ERR_AI_IMAGE_LIMIT', message: expect.stringContaining('pixels') })
     expect(close).toHaveBeenCalledOnce()
     expect(canvases).toEqual([])
 })
 
 it.each([[512, 262144], [320, 0]])('rejects a %i by %i model input before preprocessing', async (width, height) => {
     runtime.resize.mockReturnValueOnce([width, height])
-    await expect(setup().predict('strip')).rejects.toThrow('aspect ratio')
+    await expect(setup().predict('strip')).rejects.toMatchObject({ code: 'ERR_AI_IMAGE_ASPECT_RATIO', message: expect.stringContaining('aspect ratio') })
     expect(close).toHaveBeenCalledOnce()
     expect(runtime.process).not.toHaveBeenCalled()
     expect(canvases[0].width).toBe(0)

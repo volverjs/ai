@@ -6,6 +6,8 @@ Check for `./node` in the installed exports first. Version 0.5.0 adds `import { 
 
 Pass `Buffer` or `Uint8Array` to `predict` and await the PNG or WebP `output` buffer. Use `predictBatch` for an iterable of images. Reuse an initialized instance across requests, map `ERR_AI_BUSY` to a bounded retry policy, and await `terminate()` at shutdown. Enforce upload and authorization limits before buffering. Server processing is a data transfer from the client and must not silently replace browser processing.
 
+From 0.6.1, check `error.code` instead of matching messages. `ERR_AI_IMAGE_LIMIT` calls for a smaller file or fewer pixels, `ERR_AI_IMAGE_ASPECT_RATIO` for cropping or padding before the model resize, and `ERR_AI_IMAGE_INVALID` for replacing an unsupported or undecodable image. These codes also reach browser and Vue consumers. Do not retry the same invalid input or return native diagnostics to a client.
+
 For opaque products or vehicles, try `remover.predict(bytes, { refineEdges: true })` or the same option on `predictBatch`. It sharpens the contour at input resolution and reduces background color spill. It is off by default. Check the PNG against both light and dark backgrounds, especially openings, highlights and thin details. Leave it off for hair, fur or semitransparent subjects.
 
 ## Browser
