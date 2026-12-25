@@ -7,7 +7,7 @@ import { models } from '../models.js'
 import { segment } from '../workers/imageMatte.js'
 import { refineMatte, sourceAlpha } from '../workers/refineEdges.js'
 import { isNodeImageModel, verifiedDirectory } from './assets.js'
-import { decode } from './image.js'
+import { decode, pixelBuffer } from './image.js'
 
 // These settings are process-wide. Only the dedicated child may load this module.
 env.allowRemoteModels = false
@@ -26,7 +26,7 @@ export const load = async (modelPath: string, id: string) => {
         ...options,
         session_options: { intraOpNumThreads: Math.min(4, availableParallelism()) },
     })
-    return async ({ input, type, quality = 0.8, refineEdges }: Prediction, signal: AbortSignal) => {
+    return async ({ input, type, quality = 0.8, refineEdges, channels }: Prediction, signal: AbortSignal) => {
         const pixels = await decode(input)
         signal.throwIfAborted()
         const alpha = refineEdges ? sourceAlpha(pixels.data) : undefined
@@ -35,13 +35,19 @@ export const load = async (modelPath: string, id: string) => {
             await refineMatte(pixels, alpha, signal, setImmediate)
         }
         const { data, width, height } = pixels
-        // A transparent PNG can otherwise retain the removed background in its RGB channels.
+        if (channels === 1) {
+            return { width, height, channels, data: pixelBuffer(sourceAlpha(data)) }
+        }
+        // Never expose the removed background through the RGB of fully transparent pixels.
         for (let i = 3; i < data.length; i += 4) {
             if (data[i] === 0) {
                 data[i - 3] = 0
                 data[i - 2] = 0
                 data[i - 1] = 0
             }
+        }
+        if (channels === 4) {
+            return { width, height, channels, data: pixelBuffer(data) }
         }
         const output = sharp(data, { raw: { width, height, channels: 4 } })
         return type === 'image/webp' ? output.webp({ quality: Math.max(1, Math.round(quality * 100)) }).toBuffer() : output.png().toBuffer()

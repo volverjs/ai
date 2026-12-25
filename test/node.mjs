@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import process from 'node:process'
+import { MessageChannel, receiveMessageOnPort } from 'node:worker_threads'
 import { RemoveBackground } from '@volverjs/ai/node'
 import sharp from 'sharp'
 
@@ -19,6 +20,12 @@ const truncated = png.subarray(0, png.indexOf('IDAT') + 20)
 assert.equal((await sharp(truncated).metadata()).width, width)
 const jpeg = await fixture.clone().withMetadata({ orientation: 6 }).jpeg().toBuffer()
 const webp = await fixture.clone().webp().toBuffer()
+const cmyk = await fixture.clone().flatten().toColourspace('cmyk').jpeg().toBuffer()
+const grayscale = await fixture.clone().toColourspace('b-w').png().toBuffer()
+const sixteenBit = await fixture.clone().toColourspace('rgb16').png().toBuffer()
+assert.equal((await sharp(cmyk).metadata()).space, 'cmyk')
+assert.equal((await sharp(grayscale).metadata()).space, 'b-w')
+assert.equal((await sharp(sixteenBit).metadata()).depth, 'ushort')
 const frames = Buffer.alloc(64 * 128 * 3).fill(255, 0, 64 * 64 * 3)
 const animated = await sharp(frames, { raw: { width: 64, height: 128, channels: 3, pageHeight: 64 } }).webp({ delay: [120, 120] }).toBuffer()
 // One ANMF frame is still animated WebP, even when libvips reports pages: 1.
@@ -56,6 +63,47 @@ const verify = async (result, format, rotated = false) => {
     }
 }
 
+const verifyPixels = async (remover, input, reference, refineEdges) => {
+    const { data, info } = await sharp(reference.output).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+    const [pixels, mask] = await Promise.all([
+        remover.predictPixels(input, { refineEdges }),
+        remover.predictMask(input, { refineEdges }),
+    ])
+    assert.notEqual(pixels.key, mask.key)
+    for (const [result, channels] of [[pixels, 4], [mask, 1]]) {
+        assert.equal(result.status, 'result')
+        const output = result.output
+        assert.deepEqual([output.width, output.height, output.channels], [info.width, info.height, channels])
+        assert(Buffer.isBuffer(output.data))
+        assert.equal(output.data.length, info.width * info.height * channels)
+        assert.equal(output.data.byteOffset, 0)
+        assert.equal(output.data.buffer.byteLength, output.data.length)
+    }
+    assert(pixels.output.data.equals(data))
+    for (let i = 0; i < mask.output.data.length; i++) {
+        assert.equal(mask.output.data[i], data[4 * i + 3])
+        if (!mask.output.data[i]) {
+            assert.equal(pixels.output.data.readUInt32LE(4 * i), 0)
+        }
+    }
+    const { port1, port2 } = new MessageChannel()
+    try {
+        for (const { output } of [pixels, mask]) {
+            const copy = Buffer.from(output.data)
+            port1.postMessage(output, [output.data.buffer])
+            assert.equal(output.data.byteLength, 0)
+            const { message } = receiveMessageOnPort(port2)
+            assert(message.data instanceof Uint8Array && !Buffer.isBuffer(message.data))
+            assert.equal(message.data.buffer.byteLength, copy.length)
+            assert(copy.equals(message.data))
+        }
+    }
+    finally {
+        port1.close()
+        port2.close()
+    }
+}
+
 for (const model of ['BritishWerewolf/U-2-Netp', 'Xenova/modnet']) {
     const remover = new RemoveBackground({ model, modelPath, device: 'cpu', maxPending: 2 })
     try {
@@ -75,6 +123,9 @@ for (const model of ['BritishWerewolf/U-2-Netp', 'Xenova/modnet']) {
             await assert.rejects(remover.predict(input), { code: 'ERR_AI_IMAGE_LIMIT', message: /16,777,216 pixels/ })
         }
         await assert.rejects(remover.predictBatch([strip]).next(), { code: 'ERR_AI_IMAGE_ASPECT_RATIO' })
+        await assert.rejects(remover.predictMask(strip), { code: 'ERR_AI_IMAGE_ASPECT_RATIO' })
+        await assert.rejects(remover.predictPixels(wide), { code: 'ERR_AI_IMAGE_LIMIT' })
+        await assert.rejects(remover.predictMask(truncated), { code: 'ERR_AI_IMAGE_INVALID' })
         const copy = Buffer.from(png)
         const a = remover.predict(copy)
         copy.fill(0)
@@ -99,12 +150,25 @@ for (const model of ['BritishWerewolf/U-2-Netp', 'Xenova/modnet']) {
         const refined = await remover.predict(png, { refineEdges: true })
         await verify(refined, 'png')
         assert.notDeepEqual(refined.output, one.output)
+        await verifyPixels(remover, png, one, false)
+        await verifyPixels(remover, png, refined, true)
+        await verifyPixels(remover, jpeg, await remover.predict(jpeg, { refineEdges: true }), true)
+        await verifyPixels(remover, webp, await remover.predict(webp), false)
+        for (const input of [cmyk, grayscale, sixteenBit]) {
+            const srgb = await sharp(input).toColourspace('srgb').ensureAlpha().raw().toBuffer()
+            const { output } = await remover.predictPixels(input)
+            assert.equal(output.data.length, srgb.length)
+            for (let i = 0; i < srgb.length; i += 4) {
+                assert(output.data[i + 3] <= srgb[i + 3])
+                assert.equal(output.data.readUIntBE(i, 3), output.data[i + 3] ? srgb.readUIntBE(i, 3) : 0)
+            }
+        }
         await verify(await remover.predict(jpeg, { refineEdges: true, type: 'image/webp' }), 'webp', true)
         for await (const item of remover.predictBatch([png, png], { refineEdges: true })) {
             assert.deepEqual(item.output, refined.output)
         }
         assert.deepEqual((await remover.predict(png, { refineEdges: false })).output, one.output)
-        console.log('PASS:', model, 'CPU init (ms)', Math.round(initialized - start), 'PNG, JPEG orientation, WebP, alpha, cancellation, retry, batch and optional edge refinement')
+        console.log('PASS:', model, 'CPU init (ms)', Math.round(initialized - start), 'PNG, JPEG orientation, WebP, RGBA and alpha parity, cancellation, retry, batch and optional edge refinement')
     }
     finally {
         await remover.terminate()

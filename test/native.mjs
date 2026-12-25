@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
-import { Embedding, LanguageDetector, SemanticSearch } from '@volverjs/ai/node'
+import { Embedding, LanguageDetector, RemoveBackground, SemanticSearch } from '@volverjs/ai/node'
 import sharp from 'sharp'
 
 const original = Buffer.from([48, 96, 144, 128])
@@ -28,7 +28,17 @@ finally {
 const root = await mkdtemp(join(tmpdir(), 'native consumer '))
 const detector = new LanguageDetector()
 const encoder = new Embedding({ model: 'Xenova/all-MiniLM-L6-v2', modelPath: root })
+const remover = new RemoveBackground({ modelPath: root, maxPending: 2 })
 try {
+    await assert.rejects(remover.predictMask(Buffer.alloc(0)), { code: 'ERR_AI_IMAGE_INVALID' })
+    await assert.rejects(remover.predictPixels(png, { type: 'image/png' }), TypeError)
+    const missing = /Cannot load the local model/
+    await Promise.all([
+        assert.rejects(remover.predictPixels(png), missing),
+        assert.rejects(remover.predictMask(png), missing),
+        assert.rejects(remover.predict(png), { code: 'ERR_AI_BUSY' }),
+    ])
+    assert.equal(remover.ready, false)
     const { output } = await detector.detect('Good morning, how are you?')
     assert.equal(output[0]?.detectedLanguage, 'en')
     await assert.rejects(encoder.init(), /Cannot load the local model/)
@@ -44,7 +54,7 @@ try {
     assert.equal((await index.search('lamp', { mode: 'keyword' }))[0].id, 1)
 }
 finally {
-    await Promise.all([encoder.terminate(), detector.terminate()])
+    await Promise.all([remover.terminate(), encoder.terminate(), detector.terminate()])
     await rm(root, { force: true, recursive: true })
 }
-console.log(`PASS: ${process.platform}/${process.arch} Node ${process.version}, Sharp ${sharp.versions.sharp}, ONNX ${env.versions.node}, ELD, child process and VVAI`)
+console.log(`PASS: ${process.platform}/${process.arch} Node ${process.version}, Sharp ${sharp.versions.sharp}, ONNX ${env.versions.node}, raw cutout validation and queue, ELD, child process and VVAI`)

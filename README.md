@@ -367,7 +367,9 @@ finally {
 }
 ```
 
-For hard-edged products and vehicles, `refineEdges: true` on `predict` or `predictBatch` uses the full-resolution image to reduce halos and background color spill. It is off by default. Keep the original soft matte for hair, fur or translucent objects. [Check both versions](docs/contents/remove-background.md#run-on-a-node-server) around fine details and small openings.
+For hard-edged products and vehicles, `refineEdges: true` uses the full-resolution image to reduce halos and background color spill. It is off by default. Keep the original soft matte for hair, fur or translucent objects. [Check both versions](docs/contents/remove-background.md#run-on-a-node-server) around fine details and small openings.
+
+Version 0.6.2 adds [raw output on Node](docs/contents/remove-background.md#read-pixels-or-alpha-in-nodejs). On your active `remover`, use `await remover.predictPixels(bytes, { refineEdges: true })` instead of encoding a PNG only to decode it again. Its `output` includes `width`, `height`, `channels: 4` and an RGBA `Buffer` named `data`. If you only need transparency, use `await remover.predictMask(bytes)` for one alpha byte per pixel. Each call runs the model, so choose one. Keep `predict` or `predictBatch` when you need PNG or WebP.
 
 For HTTP, keep one instance per model across requests. Call `await remover.init()` at startup and `await remover.terminate()` at shutdown. Each instance uses one child process, not a browser worker. The default limit is four pending images including the active image, with a second limit of 64 MiB of compressed input. Map `ERR_AI_BUSY` to a temporary overload response such as HTTP 503. Set an upload limit **before** buffering the request. Server processing means the image leaves the client, not that it goes to an external inference service.
 
@@ -911,10 +913,14 @@ See [GitHub Releases](https://github.com/volverjs/ai/releases) for published ver
 - [x] Distinguish image size and aspect-ratio limits from malformed or unsupported images with [stable error codes](docs/contents/remove-background.md#handle-image-input-errors). Keep upload limits and avoid forwarding decoder diagnostics.
 - [x] Make model selection explicit in examples: MODNet for portraits, U²-Netp for general subjects. Keep the existing default and [check optional refinement on hard contours](test/RELEASE.md#061-image-diagnostics).
 
-### Before 0.7.0: Mask interoperability
+### 0.6.2: Raw cutouts in Node.js
 
-- [ ] Prioritize opt-in raw RGBA and alpha-only output on Node. Preserve oriented dimensions, refined colors and original transparency. Benchmark IPC memory and latency against decoding a returned PNG. Keep encoded results unchanged by default.
-- [ ] Evaluate an optional external guide mask with explicit alignment, dimensions, memory limits and source-alpha constraints. Compare fusion before and after resampling. Keep model-specific detection and object selection outside the core API.
+- [x] Add [opt-in RGBA and alpha-only output](docs/contents/remove-background.md#read-pixels-or-alpha-in-nodejs) while keeping encoded results unchanged by default. Check oriented dimensions, refined colors and original transparency with both CPU models.
+- [x] Compare [memory and latency](test/RELEASE.md#raw-output-checks) with decoding a returned PNG, including the maximum supported pixel count.
+
+### Before 0.7.0: Guided masks
+
+- [ ] Evaluate an optional external guide mask with explicit alignment, dimensions, memory limits and source-alpha constraints. Compare hard and gradual transitions near uncertain edges, before and after resampling. Keep model-specific detection and object selection outside the core API.
 
 ### 0.7.0: Document search
 

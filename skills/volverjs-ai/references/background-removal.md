@@ -10,6 +10,8 @@ From 0.6.1, check `error.code` instead of matching messages. `ERR_AI_IMAGE_LIMIT
 
 For opaque products or vehicles, try `remover.predict(bytes, { refineEdges: true })` or the same option on `predictBatch`. It sharpens the contour at input resolution and reduces background color spill. It is off by default. Check the PNG against both light and dark backgrounds, especially openings, highlights and thin details. Leave it off for hair, fur or semitransparent subjects.
 
+In Node builds with `predictPixels` and `predictMask` (0.6.2), choose one per image. Both take encoded bytes and optional `{ signal, refineEdges }`, never encoding options. `predictPixels` returns `output: { width, height, channels: 4, data }` with oriented straight-alpha sRGB bytes. Keep these colors for refined edges. `predictMask` returns `channels: 1` with final alpha only. Use `sharp(data, { raw: { width, height, channels } })` for RGBA; do not treat the buffer as a PNG. Allow up to 64 MiB per RGBA result or 16 MiB for alpha plus IPC copies, outside the input queue limit. Do not retain a collection of raw results.
+
 ## Browser
 
 Use `Xenova/modnet` (the default) for portraits. For general subjects, pets or a smaller first download, use `BritishWerewolf/U-2-Netp` (about 4.6 MB, WebAssembly). Check the model license and device support before changing models.

@@ -1,6 +1,6 @@
 import type { EmbeddingSource } from '../SemanticSearch.js'
 import type { NodeEmbeddingModel, NodeImageModel } from './assets.js'
-import type { Encoding, Result } from './protocol.js'
+import type { Encoding, PixelOutput, Result } from './protocol.js'
 import type { RuntimeOptions } from './runtime.js'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
@@ -8,6 +8,7 @@ import { link, open, unlink } from 'node:fs/promises'
 import { dirname, extname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { isUint8Array } from 'node:util/types'
+import { MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE } from '../imageErrors.js'
 import { embeddingIdentity, models } from '../models.js'
 import { SemanticSearch as SearchIndex } from '../SemanticSearch.js'
 import { MAX_EMBEDDING_BATCH_SIZE } from '../types/embedding.js'
@@ -33,8 +34,11 @@ export * from './documents.js'
 export * from './language.js'
 export { Ocr, type OcrOptions, type OcrRequest, Transcription, type TranscriptionInput, type TranscriptionOptions, type TranscriptionRequest } from './media.js'
 
+export type { PixelOutput } from './protocol.js'
+
 export type RemoveBackgroundOptions = RuntimeOptions & { model?: NodeImageModel }
 export type RemoveBackgroundRequest = Encoding & { signal?: AbortSignal }
+export type PixelRequest = Pick<RemoveBackgroundRequest, 'signal' | 'refineEdges'> & { type?: never, quality?: never }
 export type RemoveBackgroundResult = Result<Buffer>
 export type EmbeddingOptions = RuntimeOptions & { model: NodeEmbeddingModel }
 export type EmbeddingRequest = { signal?: AbortSignal }
@@ -49,11 +53,14 @@ export class RemoveBackground extends ModelRuntime {
         super(model, options)
     }
 
-    async predict(source: Uint8Array, { signal, type = 'image/png', quality, refineEdges = false }: RemoveBackgroundRequest = {}): Promise<RemoveBackgroundResult> {
+    #cutout(source: Uint8Array, { signal, type, quality, refineEdges = false }: RemoveBackgroundRequest, channels?: 1 | 4) {
         signal?.throwIfAborted()
         this.lifetime.throwIfAborted()
         checkImage(source)
-        if (type !== 'image/png' && type !== 'image/webp') {
+        if (channels && (type !== undefined || quality !== undefined)) {
+            throw new TypeError('Raw output does not take encoding options')
+        }
+        if (type !== undefined && type !== 'image/png' && type !== 'image/webp') {
             throw new TypeError('Choose PNG or WebP output')
         }
         if (quality !== undefined && (type !== 'image/webp' || !Number.isFinite(quality) || quality < 0 || quality > 1)) {
@@ -62,11 +69,45 @@ export class RemoveBackground extends ModelRuntime {
         if (typeof refineEdges !== 'boolean') {
             throw new TypeError('refineEdges must be a boolean')
         }
-        const result = await this.submit(source.byteLength, signal, key => ({ action: 'predict', key, input: copyImage(source), type, quality, refineEdges }))
+        return this.submit(source.byteLength, signal, key => ({
+            action: 'predict',
+            key,
+            input: copyImage(source),
+            refineEdges,
+            ...(channels ? { channels } : { type: type ?? 'image/png', quality }),
+        }))
+    }
+
+    async predict(source: Uint8Array, options: RemoveBackgroundRequest = {}): Promise<RemoveBackgroundResult> {
+        const result = await this.#cutout(source, options)
         if (!Buffer.isBuffer(result.output)) {
             throw new TypeError('Expected encoded image bytes')
         }
         return { ...result, output: result.output }
+    }
+
+    async #raw<C extends 1 | 4>(source: Uint8Array, options: PixelRequest, channels: C): Promise<Result<PixelOutput<C>>> {
+        const { status, key, output } = await this.#cutout(source, options, channels)
+        if (!('channels' in output) || output.channels !== channels || !(output.data instanceof ArrayBuffer)) {
+            throw new TypeError('Unexpected cutout pixel format')
+        }
+        const { data, width, height } = output
+        if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1
+            || width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE || width * height > MAX_IMAGE_PIXELS
+            || data.byteLength !== width * height * channels) {
+            throw new TypeError('Unexpected cutout dimensions')
+        }
+        return { status, key, output: { width, height, channels, data: Buffer.from(data) } }
+    }
+
+    /** Oriented sRGB pixels with straight alpha, including any refined edge colors. */
+    predictPixels(source: Uint8Array, options: PixelRequest = {}) {
+        return this.#raw(source, options, 4)
+    }
+
+    /** Final alpha only, one byte per oriented pixel. */
+    predictMask(source: Uint8Array, options: PixelRequest = {}) {
+        return this.#raw(source, options, 1)
     }
 
     async* predictBatch(sources: Iterable<Uint8Array>, options: RemoveBackgroundRequest = {}) {

@@ -10,6 +10,10 @@ sharp.concurrency(Math.min(4, availableParallelism()))
 sharp.block({ operation: ['VipsForeignLoad'] })
 sharp.unblock({ operation: ['VipsForeignLoadJpegBuffer', 'VipsForeignLoadPngBuffer', 'VipsForeignLoadWebpBuffer'] })
 
+// Advanced IPC can deserialize a Buffer as a view into a larger message. Send an exact ArrayBuffer instead.
+export const pixelBuffer = (data: Uint8ClampedArray | Uint8Array) =>
+    data.buffer instanceof ArrayBuffer && data.byteLength === data.buffer.byteLength ? data.buffer : new Uint8Array(data).buffer
+
 const isAnimatedPng = (input: Buffer) => {
     // libvips can report just one page for APNG. The animation control chunk precedes IDAT.
     for (let offset = 8; offset + 12 <= input.length; offset += 12 + input.readUInt32BE(offset)) {

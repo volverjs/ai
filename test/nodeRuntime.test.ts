@@ -517,6 +517,73 @@ it('shares startup, snapshots only the input view and runs one job at a time', a
     await r.terminate()
 })
 
+it('rejects encoding options and invalid raw requests before loading the model', async () => {
+    const r = new RemoveBackground()
+    await expect(r.predictPixels(image, { type: 'image/png' } as never)).rejects.toThrow(TypeError)
+    await expect(r.predictMask(image, { quality: 0.9 } as never)).rejects.toThrow(TypeError)
+    await expect(r.predictMask(image, { refineEdges: 1 as never })).rejects.toThrow('refineEdges')
+    await expect(r.predictPixels(Buffer.from('invalid'))).rejects.toMatchObject({ code: 'ERR_AI_IMAGE_INVALID' })
+    await expect(r.predictMask(image, { signal: AbortSignal.abort() })).rejects.toMatchObject({ name: 'AbortError' })
+    await r.terminate()
+    await expect(r.predictPixels(image)).rejects.toMatchObject(closed)
+    expect(fork).not.toHaveBeenCalled()
+})
+
+it('shares admission and cancellation between pixel, mask and encoded jobs', async () => {
+    const r = new RemoveBackground({ maxPending: 2 })
+    const abort = new AbortController()
+    const source = new Uint8Array([0, ...image, 0])
+    const pixels = r.predictPixels(source.subarray(1, 5), { refineEdges: true, signal: abort.signal })
+    source.fill(0)
+    const mask = r.predictMask(image)
+    const [child] = children
+    child.reply(ready)
+    const request = child.messages[1]
+    expect(request).toMatchObject({ action: 'predict', input: image, channels: 4, refineEdges: true })
+    abort.abort('cancelled')
+    await expect(pixels).rejects.toBe('cancelled')
+    await expect(r.predict(image)).rejects.toMatchObject({ code: 'ERR_AI_BUSY' })
+    child.finish(1)
+    const next = child.messages[3]
+    expect(next).toMatchObject({ action: 'predict', channels: 1, refineEdges: false })
+    if (next.action !== 'predict') {
+        throw new Error('Expected mask request')
+    }
+    child.reply({ status: 'result', key: next.key, output: { width: 2, height: 1, channels: 1, data: new Uint8Array([0, 120]).buffer } })
+    const result = await mask
+    expect(result).toMatchObject({ status: 'result', key: next.key, output: { width: 2, height: 1, channels: 1 } })
+    expect(Buffer.isBuffer(result.output.data)).toBe(true)
+    expect([...result.output.data]).toEqual([0, 120])
+    const regular = r.predict(image)
+    child.finish(4)
+    expect((await regular).output).toEqual(Buffer.from([4]))
+    await r.terminate()
+})
+
+it.each([
+    { width: 1, height: 1, channels: 1, data: new ArrayBuffer(1) },
+    { width: 1, height: 1, channels: 4, data: new ArrayBuffer(3) },
+    { width: 0, height: 1, channels: 4, data: new ArrayBuffer(0) },
+    { width: 0.5, height: 2, channels: 4, data: new ArrayBuffer(4) },
+    { width: 8193, height: 1, channels: 4, data: new ArrayBuffer(8193 * 4) },
+    { width: 1, height: 1, channels: 4, data: Buffer.alloc(4) },
+])('rejects inconsistent pixel replies (%#) and keeps the model usable', async (output) => {
+    const r = new RemoveBackground()
+    const pending = r.predictPixels(image)
+    const [child] = children
+    child.reply(ready)
+    const request = child.messages[1]
+    if (request.action !== 'predict') {
+        throw new Error('Expected pixel request')
+    }
+    child.reply({ status: 'result', key: request.key, output } as Reply)
+    await expect(pending).rejects.toThrow(TypeError)
+    const retry = r.predict(image)
+    child.finish(2)
+    expect((await retry).output).toEqual(Buffer.from([2]))
+    await r.terminate()
+})
+
 it('snapshots the refinement flag for the full batch and leaves other requests unchanged', async () => {
     const remover = new RemoveBackground()
     const options = { refineEdges: true }
