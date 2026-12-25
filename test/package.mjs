@@ -122,6 +122,8 @@ const info = await getTranslationCapabilities(options)
 const text: string = (await new Translator(options).translate('Good morning')).output
 const remover = new RemoveBackground()
 const image: Blob = (await remover.predict('blob:local')).output
+// @ts-expect-error Raw cutouts are available only on the Node entry.
+remover.predictPixels(image)
 const local: Blob = (await remover.predict(new File([image], 'photo.png'), { refineEdges: true })).output
 // @ts-expect-error Browser refinement also requires a boolean.
 remover.predict(image, { refineEdges: 'false' })
@@ -257,6 +259,22 @@ const model: NodeImageModel = 'BritishWerewolf/U-2-Netp'
 const remover = new RemoveBackground({ model, device: 'cpu', modelPath: './models' })
 const image = Buffer.alloc(20)
 const result: Buffer = (await remover.predict(image, { refineEdges: true })).output
+import type { PixelOutput, PixelRequest } from '@volverjs/ai/node'
+const options: PixelRequest = { refineEdges: true, signal: AbortSignal.timeout(1000) }
+const pixels: PixelOutput<4> = (await remover.predictPixels(image, options)).output
+const mask: PixelOutput<1> = (await remover.predictMask(image)).output
+const rgba: Buffer = pixels.data
+const alpha: Buffer = mask.data
+import type { MessagePort } from 'node:worker_threads'
+declare const port: MessagePort
+port.postMessage(pixels, [pixels.data.buffer])
+port.postMessage(mask, [mask.data.buffer])
+// @ts-expect-error A mask is not an RGBA image.
+const wrongChannels: PixelOutput<4> = mask
+// @ts-expect-error Raw output has no encoder.
+remover.predictPixels(image, { type: 'image/webp' })
+// @ts-expect-error Compression quality does not apply to alpha bytes.
+remover.predictMask(image, { quality: 0.5 })
 // @ts-expect-error Edge refinement is a boolean opt-in.
 remover.predict(image, { refineEdges: 'false' })
 for await (const { output } of remover.predictBatch([image, new Uint8Array(20)], { refineEdges: true })) {

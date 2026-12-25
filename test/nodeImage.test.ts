@@ -3,7 +3,7 @@ import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
 import process from 'node:process'
 import { expect, it, vi } from 'vitest'
-import { decode } from '../src/node/image'
+import { decode, pixelBuffer } from '../src/node/image'
 import { MAX_IMAGE_PIXELS } from '../src/types/removeBackground'
 
 const decoder = vi.hoisted(() => ({
@@ -27,6 +27,16 @@ it('loads the vision benchmark segmenter directly in Node without Vite or model 
         const pixels = { data: new Uint8ClampedArray(4), width: 1, height: 1 }
         await assert.rejects(segment(null, processor, pixels, new AbortController().signal), { code: 'ERR_AI_IMAGE_ASPECT_RATIO' })
     `])
+})
+
+it('sends only pixel bytes when the decoder returns a subview', () => {
+    const bytes = new Uint8ClampedArray([99, 1, 2, 3, 255, 88])
+    expect(pixelBuffer(bytes)).toBe(bytes.buffer)
+    for (const view of [bytes.subarray(1, 5), Buffer.from(bytes.buffer, 1, 4)]) {
+        const result = pixelBuffer(view)
+        expect([...new Uint8Array(result)]).toEqual([1, 2, 3, 255])
+        expect(result).not.toBe(bytes.buffer)
+    }
 })
 
 it('keeps the native pixel guard and recognizes its early metadata rejection', async () => {

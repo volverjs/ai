@@ -7,7 +7,9 @@ import type { Wave } from './wave.js'
 
 export type Model = NodeModel | `ocr:${OcrLanguage}`
 export type Encoding = { type?: 'image/png' | 'image/webp', quality?: number, refineEdges?: boolean }
-export type Prediction = { action: 'predict', key: string, input: Buffer } & Encoding
+export type PixelOutput<C extends 1 | 4 = 1 | 4> = { data: Buffer<ArrayBuffer>, width: number, height: number, channels: C }
+export type PixelReply = Omit<PixelOutput, 'data'> & { data: ArrayBuffer }
+export type Prediction = { action: 'predict', key: string, input: Buffer, channels?: 1 | 4 } & Encoding
 export type Recognition = { action: 'recognize', key: string, input: Buffer, layout: OcrLayout, rotation: OcrRotation }
 export type Speech = { action: 'transcribe', key: string, input: Float32Array | Wave, language: string }
 export type Batch = { action: 'embed' | 'translate', key: string, texts: string[] }
@@ -15,6 +17,6 @@ export type Inference = Prediction | Batch | Recognition | Speech
 export type Command = Inference | { action: 'init', model: Model, modelPath: string } | { action: 'cancel', key: string }
 export type Result<T> = { status: 'result', key: string, output: T }
 export type Ready = { status: 'ready' }
-export type Reply = Ready | Result<Buffer | Float32Array | string[] | OcrResult | Transcript> | { status: 'error', key?: string, message: string, code?: 'ERR_AI_TOKEN_LIMIT' | ImageErrorCode }
+export type Reply = Ready | Result<Buffer | PixelReply | Float32Array | string[] | OcrResult | Transcript> | { status: 'error', key?: string, message: string, code?: 'ERR_AI_TOKEN_LIMIT' | ImageErrorCode }
 
 export class TranslationLimitError extends Error {}
