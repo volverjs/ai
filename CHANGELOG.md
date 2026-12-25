@@ -148,3 +148,10 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - Browser background removal rejects empty downloads before decoding and no longer forwards fetch or stream error messages that can contain private URLs.
+
+## 0.6.2 - 2026-12-26
+
+### Added
+
+- Use `RemoveBackground.predictPixels` in Node.js to work directly with the cutout's RGBA pixels, including optional edge color corrections, without encoding and decoding a PNG.
+- Use `RemoveBackground.predictMask` when you only need the final transparency mask. Both methods return oriented dimensions and preserve the original transparency.

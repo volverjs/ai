@@ -154,12 +154,41 @@ async function shutdown() {
 ```
 
 - **Input:** a single encoded PNG, JPEG or WebP as a `Buffer` or `Uint8Array`. No URLs, filesystem paths, SVGs, animated PNGs or animated WebP files. Enforce the 25 MiB upload limit before buffering in your HTTP framework. The runtime also checks decoded dimensions and model aspect ratio. It applies EXIF orientation before inference.
-- **Output:** `{ status: 'result', key, output }` with `output` a Node `Buffer`. Default PNG; WebP accepts `quality` from 0 to 1 (default 0.8). Batch items also include `index`. The iterator stops at the first failure and does not retain previous results. Review the edges before using the cutout. Removing a background is not a privacy or redaction guarantee.
+- **Encoded output:** `predict` returns `{ status: 'result', key, output }` with `output` a Node `Buffer`. Default PNG; WebP accepts `quality` from 0 to 1 (default 0.8). Batch items also include `index`. The iterator stops at the first failure and does not retain previous results. Review the edges before using the cutout. Removing a background is not a privacy or redaction guarantee.
 - **Edge refinement:** set `refineEdges: true` on `predict` or `predictBatch` for opaque products with hard contours. This optional CPU pass uses nearby foreground and background colors in the full-resolution image to sharpen the mask and reduce color spill. It needs no additional model. It runs in the same child and counts towards the request timeout. Scratch space is about one byte per pixel plus a small column buffer and a bounded queue. Omit the option or pass `false` for the original output.
 - **Limits:** refinement leaves pixels with existing source transparency on the original compositing path. It can close small uncertain regions enclosed by foreground, such as a highlight, but can also close a real gap the model did not recognize as background. It cannot reliably recover missing details. Inspect a PNG on contrasting backgrounds before enabling it for a catalog. Prefer the default for hair, fur, glass and soft edges.
-- **Ownership:** construction does not spawn a process. The first `init()` or `predict()` starts one native CPU child per instance. Concurrent requests share initialization. `ready` indicates that the child is initialized. `terminate()` rejects outstanding work, waits for process exit and permanently closes the instance. It is safe to call twice.
+- **Ownership:** construction does not spawn a process. The first `init()` or prediction starts one native CPU child per instance. Concurrent requests share initialization. `ready` indicates that the child is initialized. `terminate()` rejects outstanding work, waits for process exit and permanently closes the instance. It is safe to call twice.
 - **Load:** each instance processes one image at a time in submission order. `maxPending` (1 to 16, default 4) counts active and queued images. More than 64 MiB of admitted compressed input or exceeding the count returns `ERR_AI_BUSY`. This is not a bound on total memory: model weights, decoded images, output and IPC buffers also consume memory. Use a single application-owned instance per model, not one per upload.
 - **Failure:** aborting rejects that caller immediately. A queued image is removed; an active native operation may still finish and keeps its slot until the child replies. `timeoutMs` applies separately to initialization and each dispatched image, not time spent waiting in the queue. A timeout or process failure closes the child. Jobs waiting behind a failed image reject with `ERR_AI_NOT_STARTED`; no request is replayed automatically. A new explicit call can restart the child. An invalid image alone does not close a healthy session.
+
+### Read pixels or alpha in Node.js
+
+Version 0.6.2 adds two methods to `RemoveBackground` in `@volverjs/ai/node`. Both accept the same encoded input as `predict`. They share the instance's queue, cancellation, timeouts and image errors. `PixelRequest` accepts `signal` and `refineEdges`, not `type` or `quality`. `predict` and `predictBatch` still return encoded images.
+
+- Use `predictPixels` if you need the cutout colors. Its `output` is a `PixelOutput<4>` with interleaved red, green, blue and straight (not premultiplied) alpha in sRGB. Fully transparent pixels have zero RGB. Enabling refinement can correct color spill as well as alpha.
+- Use `predictMask` for a `PixelOutput<1>` containing only the final alpha, from 0 (transparent) to 255 (opaque). It includes source transparency and optional refinement, not the model's raw probabilities. Applying it to the original RGB will not reproduce refined colors.
+
+Both return `{ status: 'result', key, output }`. The `output.data` Buffer contains `width * height * channels` bytes in row order from the top left, without padding. Dimensions follow EXIF orientation. To access both colors and alpha, call `predictPixels` once and read alpha at `4 * (y * width + x) + 3`. Calling both methods runs inference twice.
+
+Each raw result owns its entire `ArrayBuffer`. To hand it to a Node worker thread, use `port.postMessage(output, [output.data.buffer])`. This detaches the sender's buffer. The receiver gets `data` as a `Uint8Array`, not a Node `Buffer`.
+
+For strict TypeScript checks, use TypeScript 5.7 or later with matching Node types that support generic buffers, such as `@types/node` 22.13.4 for Node 22. This lets you transfer `output.data.buffer` without a type assertion.
+
+```typescript
+import type { RemoveBackground } from '@volverjs/ai/node'
+import sharp from 'sharp'
+
+async function thumbnail(remover: RemoveBackground, input: Uint8Array, signal: AbortSignal) {
+    const { output } = await remover.predictPixels(input, { refineEdges: true, signal })
+    const { data, width, height, channels } = output
+    return sharp(data, { raw: { width, height, channels } })
+        .resize({ width: 640, withoutEnlargement: true })
+        .png()
+        .toBuffer()
+}
+```
+
+A raw result can occupy 64 MiB for RGBA or 16 MiB for alpha before interprocess copies. The 64 MiB admission limit covers encoded inputs only. Process one result at a time and measure peak memory in the application and child before increasing concurrency. A mask saves transfer bytes, but the child still decodes the original image and runs segmentation.
 
 ### Canvas
 

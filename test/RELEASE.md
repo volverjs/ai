@@ -1,5 +1,24 @@
 # Release checks
 
+## 0.6.2: Raw cutouts in Node.js
+
+### Raw output checks
+
+After `pnpm build`, run `pnpm test:node /trusted/models` with the pinned U²-Netp and MODNet files on Node 22 and 24. The installed consumer compares RGBA with a decoded PNG and the mask with its alpha channel. It covers partial transparency, zero RGB under transparent pixels, EXIF orientation, WebP input, optional refinement and retry. Each output must have its own exact-length backing store. Transfer it over a `MessageChannel` and verify that the sender is detached while the recipient retains exactly the output bytes. The regular package checks also verify the channel literals and `MessagePort` transfer lists in a strict NodeNext consumer without DOM types.
+
+The native smoke test shared with Windows CI checks raw option and input validation, queue saturation across formats and clean failure with no installed model. It does not download weights or verify segmentation quality.
+
+On 2026-12-25, strict NodeNext consumers without DOM types passed on TypeScript 5.7.3 with `@types/node` 22.13.4 and TypeScript 5.9.3 and 6.0.3 with `@types/node` 24.19.5. TypeScript 5.6.3 with `@types/node` 22.13.4 rejected generic typed arrays and buffers in both 0.6.1 and the 0.6.2 candidate. The raw output checks include using each backing buffer directly in a `MessagePort` transfer list.
+
+On 2026-12-25, a local macOS ARM64 check used Node 24.15.0, Sharp 0.35.6 and U²-Netp with `refineEdges: true` and one active job. The inputs were synthetic square JPEGs with a noisy background, hard contours and a circular opening. Time each call through receipt of raw bytes, including decoding the PNG with Sharp when using `predict`. After warming each path, alternate PNG, RGBA and mask with the reverse order for six rounds. Compare pixel hashes outside the timed interval. All RGBA bytes and alpha planes matched, including at the pixel limit.
+
+| Side | PNG plus decode | RGBA | Alpha only |
+| --- | ---: | ---: | ---: |
+| 1,024 px | 1,107 ms | 1,659 ms | 1,279 ms |
+| 4,096 px | 4,103 ms | 3,374 ms | 3,023 ms |
+
+These are medians under load, not a speed guarantee. At 4,096 px the PNG was 5,236,054 bytes, compared with 64 MiB of RGBA and 16 MiB of alpha. In three fresh processes per method, median sampled parent RSS peaks were 145, 254 and 86 MiB respectively. Median peaks of the simultaneous parent and child sum were 480, 498 and 501 MiB. The median sampling interval was 110 ms, with gaps up to 648 ms. Sampling can miss transient peaks and adding RSS can double-count shared pages. A smaller output does not necessarily mean lower total memory.
+
 ## 0.6.1: Image diagnostics
 
 Run `pnpm build`, `pnpm test:package` and `pnpm test:node /trusted/models` with both pinned cutout models. Check that empty, unsupported, truncated and animated inputs fail separately from byte, pixel and model resize limits. A failed prediction must not break later work. Run the [Node media checks](#050-node-inference-and-detection) for both OCR languages. When updating Sharp, verify that its native pixel guard still reports `ERR_AI_IMAGE_LIMIT` through the public API.
