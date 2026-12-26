@@ -1,5 +1,17 @@
 # Release checks
 
+## 0.6.3: Guided masks
+
+### Guide mask checks
+
+Run `pnpm exec vitest run test/guideMask.test.ts test/nodeRuntime.test.ts` and, after `pnpm build`, run `pnpm test:node /trusted/models` with both CPU models. The installed consumer checks guide snapshots, EXIF mismatch and retry, fixed colors, partial source transparency, neutral guides and the alpha planes of PNG, WebP, RGBA and mask output. The distance tests compare the two raster passes with a direct nearest-anchor calculation, including single rows, single columns and overlapping transitions. The Node runtime tests grow shared image and guide buffers between validation and copying and check that only the admitted bytes reach the child. The native smoke test checks rejection of malformed guides and admission of a valid one without downloading weights.
+
+On 2026-12-26, a synthetic 32-pixel row used the prior `128 + 8 * (x - 15.5)` with opaque source pixels. The first eight pixels were fixed background and the last eight fixed foreground. The largest adjacent alpha step fell from 68 to 26 out of 255 with a four-pixel transition. The binary silhouettes at threshold 128 were identical. After averaging adjacent pairs to halve the resolution, the largest step was 72 without feathering, 42 when feathering first and 45 when applying a two-pixel transition after resizing. These are measurements of a controlled boundary, not a general quality or speed estimate.
+
+A step in the middle of the undecided band stayed sharp. When the intended sharp edge coincided with the last fixed background pixel, feathering softened it unnecessarily. Keep `feather: 0` for that case and review thin structures and shadows at the final display size.
+
+With refinement enabled, compare each undecided pixel against an unassisted refined PNG. The RGBA bytes must match throughout the undecided region at `feather: 0`, and outside the transition for nonzero radii. Compare keep hints with the oriented source rather than the refined prediction. A synthetic dark edge checks that a keep hint protects a pixel from color correction without depriving its neighbors of color evidence. Check zero RGB at zero alpha and partial transparency separately.
+
 ## 0.6.2: Raw cutouts in Node.js
 
 ### Raw output checks

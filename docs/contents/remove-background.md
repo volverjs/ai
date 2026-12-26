@@ -158,12 +158,12 @@ async function shutdown() {
 - **Edge refinement:** set `refineEdges: true` on `predict` or `predictBatch` for opaque products with hard contours. This optional CPU pass uses nearby foreground and background colors in the full-resolution image to sharpen the mask and reduce color spill. It needs no additional model. It runs in the same child and counts towards the request timeout. Scratch space is about one byte per pixel plus a small column buffer and a bounded queue. Omit the option or pass `false` for the original output.
 - **Limits:** refinement leaves pixels with existing source transparency on the original compositing path. It can close small uncertain regions enclosed by foreground, such as a highlight, but can also close a real gap the model did not recognize as background. It cannot reliably recover missing details. Inspect a PNG on contrasting backgrounds before enabling it for a catalog. Prefer the default for hair, fur, glass and soft edges.
 - **Ownership:** construction does not spawn a process. The first `init()` or prediction starts one native CPU child per instance. Concurrent requests share initialization. `ready` indicates that the child is initialized. `terminate()` rejects outstanding work, waits for process exit and permanently closes the instance. It is safe to call twice.
-- **Load:** each instance processes one image at a time in submission order. `maxPending` (1 to 16, default 4) counts active and queued images. More than 64 MiB of admitted compressed input or exceeding the count returns `ERR_AI_BUSY`. This is not a bound on total memory: model weights, decoded images, output and IPC buffers also consume memory. Use a single application-owned instance per model, not one per upload.
+- **Load:** each instance processes one image at a time in submission order. `maxPending` (1 to 16, default 4) counts active and queued images. Exceeding 64 MiB across admitted encoded inputs and guide masks, or exceeding the count, returns `ERR_AI_BUSY`. This is not a bound on total memory: model weights, decoded images, output and IPC buffers also consume memory. Use a single application-owned instance per model, not one per upload.
 - **Failure:** aborting rejects that caller immediately. A queued image is removed; an active native operation may still finish and keeps its slot until the child replies. `timeoutMs` applies separately to initialization and each dispatched image, not time spent waiting in the queue. A timeout or process failure closes the child. Jobs waiting behind a failed image reject with `ERR_AI_NOT_STARTED`; no request is replayed automatically. A new explicit call can restart the child. An invalid image alone does not close a healthy session.
 
 ### Read pixels or alpha in Node.js
 
-Version 0.6.2 adds two methods to `RemoveBackground` in `@volverjs/ai/node`. Both accept the same encoded input as `predict`. They share the instance's queue, cancellation, timeouts and image errors. `PixelRequest` accepts `signal` and `refineEdges`, not `type` or `quality`. `predict` and `predictBatch` still return encoded images.
+Version 0.6.2 adds two methods to `RemoveBackground` in `@volverjs/ai/node`. Both accept the same encoded input as `predict`. They share the instance's queue, cancellation, timeouts and image errors. `PixelRequest` accepts `signal`, `refineEdges` and, from 0.6.3, `guideMask`. It does not accept `type` or `quality`. `predict` and `predictBatch` still return encoded images.
 
 - Use `predictPixels` if you need the cutout colors. Its `output` is a `PixelOutput<4>` with interleaved red, green, blue and straight (not premultiplied) alpha in sRGB. Fully transparent pixels have zero RGB. Enabling refinement can correct color spill as well as alpha.
 - Use `predictMask` for a `PixelOutput<1>` containing only the final alpha, from 0 (transparent) to 255 (opaque). It includes source transparency and optional refinement, not the model's raw probabilities. Applying it to the original RGB will not reproduce refined colors.
@@ -188,7 +188,56 @@ async function thumbnail(remover: RemoveBackground, input: Uint8Array, signal: A
 }
 ```
 
-A raw result can occupy 64 MiB for RGBA or 16 MiB for alpha before interprocess copies. The 64 MiB admission limit covers encoded inputs only. Process one result at a time and measure peak memory in the application and child before increasing concurrency. A mask saves transfer bytes, but the child still decodes the original image and runs segmentation.
+A raw result can occupy 64 MiB for RGBA or 16 MiB for alpha before interprocess copies. The 64 MiB admission limit covers inputs, not results. Process one result at a time and measure peak memory in the application and child before increasing concurrency. A mask saves transfer bytes, but the child still decodes the original image and runs segmentation.
+
+### Guide a cutout
+
+Starting with 0.6.3, `predict`, `predictPixels` and `predictMask` on Node.js accept an optional `guideMask`. This is a trimap: one byte per pixel with three meanings, not a probability map or a second model.
+
+| Guide byte | Result |
+| --- | --- |
+| `0` | Remove the pixel. |
+| `255` | Keep the source pixel, including its original alpha. |
+| `1` through `254` | Leave the decision to the model, optional edge refinement and any transition from nearby fixed pixels. Use `128` for these pixels. |
+
+Start with an undecided guide, not a zero-filled buffer. This example removes up to 12 pixels from the left edge and leaves the rest of the prediction unchanged. Use trusted guides only: a keep hint can restore source content the model would have removed, including nearby pixels when feathering is on. Background removal is not redaction.
+
+```typescript
+import type { GuideMask, RemoveBackground } from '@volverjs/ai/node'
+
+async function removeLeftStrip(remover: RemoveBackground, input: Uint8Array, width: number, height: number) {
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1
+        || width > 8192 || height > 8192 || width * height > 16_777_216) {
+        throw new RangeError('Check the oriented image dimensions')
+    }
+    const data = new Uint8Array(width * height).fill(128)
+    for (let y = 0; y < height; y++) {
+        data.fill(0, y * width, y * width + Math.min(12, width))
+    }
+    const guideMask: GuideMask = { data, width, height }
+    return remover.predictPixels(input, { guideMask, refineEdges: true })
+}
+```
+
+- **Alignment:** supply a `Uint8Array` or `Buffer` with exactly `width * height` bytes, in rows from the top left. Use the same dimensions and orientation as the decoded image after EXIF, before any later resizing. Validate dimensions before allocating the guide. The library never rotates, stretches or crops it. It cannot detect flipped or shifted content of the same size.
+- **Refinement:** `refineEdges` first uses the model's full set of foreground and background samples. Keep hints protect the original RGB from spill correction without excluding those samples. The guide then sets fixed alpha values, followed by any feathering. At `feather: 0`, undecided pixels match the unassisted refined cutout. As usual, fully transparent RGBA pixels have zero RGB. Use PNG or raw RGBA to preserve exact colors, not lossy WebP.
+- **Transitions:** `feather` is an integer from 0 to 64 in oriented source pixels. A positive radius blends the predicted alpha toward removal or the original opacity using approximate distance to each constraint. It does not change the fixed pixels. An entirely undecided guide is equivalent to omitting it. Inference still runs even with no undecided pixels.
+- **Requests:** handle `ERR_AI_GUIDE_MASK` for invalid layout, dimensions or feather settings. The caller can reuse the instance after an error. For multiple images call a single-image method with the corresponding guide for each one. `predictBatch` rejects a shared guide. Use the normal `signal` option for cancellation.
+- **Memory:** enforce the image and guide limits before buffering uploads. The runtime snapshots both inputs at admission. When using shared memory, finish writing the image and guide before submitting them. Copying is not atomic across threads. A guide can add up to 16 MiB per queued image. In the child, allow up to three more bytes per pixel for source alpha, a distance field and refinement seeds, in addition to the guide copy, normal processing and IPC overhead.
+
+### Choose a feather radius
+
+`guideMask.feather` defaults to `0` at every resolution. Start there for sharp edges, shadows and thin details. If the boundary looks stepped, use the longer side of the oriented input, before any output resize, to choose a starting radius:
+
+| Long side | Radius to try |
+| --- | --- |
+| Under 600 px | Keep `0`. |
+| 600 to 999 px | Compare `0` with `2`. |
+| 1,000 px or more | Try `4` if the undecided band is wide enough. |
+
+**The band width matters more than the image size.** Keep the radius below half the local width of the undecided region. For example, with a four-pixel band, use `0` or `1` even on a large image. Touching fixed regions leave no room to fade.
+
+When transitions overlap, the geometry can replace the model's prediction entirely. A radius of `8` can leave a light halo or fade thin details, especially on small images. Compare the cutout on light and dark backgrounds at its final display size. Reduce the radius if details disappear. If you resize the trimap itself, use nearest-neighbor sampling to preserve its labels.
 
 ### Canvas
 
