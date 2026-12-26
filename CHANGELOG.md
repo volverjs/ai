@@ -155,3 +155,14 @@ All notable changes to this project will be documented in this file.
 
 - Use `RemoveBackground.predictPixels` in Node.js to work directly with the cutout's RGBA pixels, including optional edge color corrections, without encoding and decoding a PNG.
 - Use `RemoveBackground.predictMask` when you only need the final transparency mask. Both methods return oriented dimensions and preserve the original transparency.
+
+## 0.6.3 - 2026-12-26
+
+### Added
+
+- Guide individual Node.js cutouts with a mask that marks which pixels to remove or keep and which to leave to the model. The same guide works with encoded images, RGBA pixels and alpha masks.
+- Soften the transition into undecided regions with `guideMask.feather`. Guides apply after optional edge refinement. At the default radius of zero, undecided pixels match the unassisted cutout. The output never exceeds the source opacity.
+
+### Fixed
+
+- Node.js background removal and image OCR now copy only the admitted bytes if a shared input buffer grows while a request is being submitted.

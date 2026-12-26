@@ -371,7 +371,9 @@ For hard-edged products and vehicles, `refineEdges: true` uses the full-resoluti
 
 Version 0.6.2 adds [raw output on Node](docs/contents/remove-background.md#read-pixels-or-alpha-in-nodejs). On your active `remover`, use `await remover.predictPixels(bytes, { refineEdges: true })` instead of encoding a PNG only to decode it again. Its `output` includes `width`, `height`, `channels: 4` and an RGBA `Buffer` named `data`. If you only need transparency, use `await remover.predictMask(bytes)` for one alpha byte per pixel. Each call runs the model, so choose one. Keep `predict` or `predictBatch` when you need PNG or WebP.
 
-For HTTP, keep one instance per model across requests. Call `await remover.init()` at startup and `await remover.terminate()` at shutdown. Each instance uses one child process, not a browser worker. The default limit is four pending images including the active image, with a second limit of 64 MiB of compressed input. Map `ERR_AI_BUSY` to a temporary overload response such as HTTP 503. Set an upload limit **before** buffering the request. Server processing means the image leaves the client, not that it goes to an external inference service.
+Version 0.6.3 adds an optional [guide mask](docs/contents/remove-background.md#guide-a-cutout) for individual Node.js predictions. Supply one byte per oriented pixel: `0` removes it, `255` keeps the source pixel and `128` leaves it undecided. The guide applies after edge refinement. The default `feather: 0` leaves undecided pixels unchanged. Keep it at zero for thin details or images under 600 px on the long side. For larger images, [choose a radius](docs/contents/remove-background.md#choose-a-feather-radius) based on the width of the undecided band. Only use trusted guides: keeping a pixel can restore content that the model removed.
+
+For HTTP, keep one instance per model across requests. Call `await remover.init()` at startup and `await remover.terminate()` at shutdown. Each instance uses one child process, not a browser worker. The default limit is four pending images including the active image, with a second limit of 64 MiB across encoded images and guide bytes. Map `ERR_AI_BUSY` to a temporary overload response such as HTTP 503. Set an upload limit **before** buffering the request. Server processing means the image leaves the client, not that it goes to an external inference service.
 
 ## Translator
 
@@ -918,9 +920,10 @@ See [GitHub Releases](https://github.com/volverjs/ai/releases) for published ver
 - [x] Add [opt-in RGBA and alpha-only output](docs/contents/remove-background.md#read-pixels-or-alpha-in-nodejs) while keeping encoded results unchanged by default. Check oriented dimensions, refined colors and original transparency with both CPU models.
 - [x] Compare [memory and latency](test/RELEASE.md#raw-output-checks) with decoding a returned PNG, including the maximum supported pixel count.
 
-### Before 0.7.0: Guided masks
+### 0.6.3: Guided masks
 
-- [ ] Evaluate an optional external guide mask with explicit alignment, dimensions, memory limits and source-alpha constraints. Compare hard and gradual transitions near uncertain edges, before and after resampling. Keep model-specific detection and object selection outside the core API.
+- [x] Add an optional [guide mask](docs/contents/remove-background.md#guide-a-cutout) to single-image Node.js predictions. Check orientation, byte limits, source transparency and consistency across outputs. Keep detection and object selection outside the core API.
+- [x] Compare [hard and gradual transitions](test/RELEASE.md#guide-mask-checks) at uncertain edges before and after resizing. Keep feathering opt-in because it can soften a correctly placed sharp edge.
 
 ### 0.7.0: Document search
 

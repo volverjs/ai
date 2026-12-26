@@ -47,7 +47,7 @@ actual data model, ID type and runtime constraints, not just the example fields.
 | Detect a language, translate or apply a glossary | [Translation](references/translation.md) | Confirm uncertain languages and separate translation consent from detection. |
 | Transcribe audio or record a clip | [Speech and subtitles](references/speech.md) | Select the spoken language. Request microphone access only for recording. |
 | Read a PDF, scan a document or translate an image | [PDF, camera and OCR](references/ocr.md) | Check for the 0.6 document entry. Separate reading, review and translation. |
-| Remove backgrounds or extract alpha masks | [Background removal](references/background-removal.md) | Choose a model and encoded output, or Node-only RGBA or alpha. |
+| Remove backgrounds or extract alpha masks | [Background removal](references/background-removal.md) | Choose a model and output. On Node, check orientation before using a guide mask. |
 | Obtain vectors for short text | [Embeddings](references/embeddings.md) | Pick one encoder and a stable vector space. |
 | Find products, help articles or identifiers | [Semantic search](references/semantic-search.md) | Use words for codes, cosine for paraphrases, hybrid for both. |
 | Avoid re-embedding a shared catalog on each device | [Precompiled indexes](references/precompiled-indexes.md) | Ship a trusted file with matching, authorized rows. |

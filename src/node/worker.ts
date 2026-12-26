@@ -7,7 +7,7 @@ import type { load as loadTranslation } from './translate.js'
 import process from 'node:process'
 import { ImageInputError } from '../imageErrors.js'
 import { isNodeEmbeddingModel, isNodeImageModel, isNodeTranslationModel } from './assets.js'
-import { TranslationLimitError } from './protocol.js'
+import { GuideMaskError, TranslationLimitError } from './protocol.js'
 
 let predict: Awaited<ReturnType<typeof loadImage>>
 let embed: Awaited<ReturnType<typeof loadEncoder>>
@@ -95,7 +95,7 @@ process.on('message', async (command: Command) => {
             // A trapped WASM instance is not safe to reuse. An unkeyed error retires this child.
             send({ status: 'error', message: 'OCR engine stopped unexpectedly' })
         }
-        else if (error instanceof ImageInputError) {
+        else if (error instanceof ImageInputError || error instanceof GuideMaskError) {
             send({ status: 'error', key, code: error.code, message: error.message })
         }
         else if (error instanceof TranslationLimitError) {

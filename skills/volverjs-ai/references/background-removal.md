@@ -12,6 +12,10 @@ For opaque products or vehicles, try `remover.predict(bytes, { refineEdges: true
 
 In Node builds with `predictPixels` and `predictMask` (0.6.2), choose one per image. Both take encoded bytes and optional `{ signal, refineEdges }`, never encoding options. `predictPixels` returns `output: { width, height, channels: 4, data }` with oriented straight-alpha sRGB bytes. Keep these colors for refined edges. `predictMask` returns `channels: 1` with final alpha only. Use `sharp(data, { raw: { width, height, channels } })` for RGBA; do not treat the buffer as a PNG. Allow up to 64 MiB per RGBA result or 16 MiB for alpha plus IPC copies, outside the input queue limit. Do not retain a collection of raw results.
 
+For a single Node prediction in 0.6.3 or later, pass `guideMask: { data, width, height }` only when the application supplies a trusted, aligned trimap. Use one byte per pixel after EXIF orientation: 0 removes, 255 keeps the original color and alpha, and 1 through 254 are undecided. Initialize unknowns to 128. This is not a probability map. Refinement uses the model's color evidence before applying guide constraints. An incorrect guide can reveal original pixels. Handle `ERR_AI_GUIDE_MASK` separately and count guide bytes in the 64 MiB queue limit. Do not share a guide across `predictBatch`.
+
+`guideMask.feather` affects undecided alpha only and accepts integers from 0 to 64. Use the default 0 for thin details, sharp edges or a long side under 600 px. From 600 to 999 px, compare 0 with 2. At 1,000 px or more, try 4 only for a wide enough band. Keep the radius below half the local undecided width. Reduce it if you see halos or fading details. These are starting points, not automatic settings.
+
 ## Browser
 
 Use `Xenova/modnet` (the default) for portraits. For general subjects, pets or a smaller first download, use `BritishWerewolf/U-2-Netp` (about 4.6 MB, WebAssembly). Check the model license and device support before changing models.

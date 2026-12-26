@@ -1,6 +1,6 @@
 import type { EmbeddingSource } from '../SemanticSearch.js'
 import type { NodeEmbeddingModel, NodeImageModel } from './assets.js'
-import type { Encoding, PixelOutput, Result } from './protocol.js'
+import type { Encoding, GuideMask, PixelOutput, Result } from './protocol.js'
 import type { RuntimeOptions } from './runtime.js'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
@@ -14,6 +14,7 @@ import { SemanticSearch as SearchIndex } from '../SemanticSearch.js'
 import { MAX_EMBEDDING_BATCH_SIZE } from '../types/embedding.js'
 import { isNodeEmbeddingModel, isNodeImageModel } from './assets.js'
 import { checkImage, copyImage } from './media.js'
+import { GuideMaskError } from './protocol.js'
 import { ModelRuntime } from './runtime.js'
 
 export { createGlossary } from '../glossary.js'
@@ -34,16 +35,28 @@ export * from './documents.js'
 export * from './language.js'
 export { Ocr, type OcrOptions, type OcrRequest, Transcription, type TranscriptionInput, type TranscriptionOptions, type TranscriptionRequest } from './media.js'
 
-export type { PixelOutput } from './protocol.js'
+export type { GuideMask, PixelOutput } from './protocol.js'
 
 export type RemoveBackgroundOptions = RuntimeOptions & { model?: NodeImageModel }
-export type RemoveBackgroundRequest = Encoding & { signal?: AbortSignal }
-export type PixelRequest = Pick<RemoveBackgroundRequest, 'signal' | 'refineEdges'> & { type?: never, quality?: never }
+export type RemoveBackgroundRequest = Encoding & { signal?: AbortSignal, guideMask?: GuideMask }
+export type PixelRequest = Omit<RemoveBackgroundRequest, 'type' | 'quality'> & { type?: never, quality?: never }
 export type RemoveBackgroundResult = Result<Buffer>
 export type EmbeddingOptions = RuntimeOptions & { model: NodeEmbeddingModel }
 export type EmbeddingRequest = { signal?: AbortSignal }
 export type EmbeddingResult = Result<Float32Array[]>
 export const MAX_EMBEDDING_TEXT_BYTES = 16 * 1024
+
+const checkGuide = (guide: GuideMask) => {
+    const { data, width, height, feather = 0 } = guide ?? {}
+    if (!isUint8Array(data) || !Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1
+        || width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE || width * height > MAX_IMAGE_PIXELS || data.byteLength !== width * height) {
+        throw new GuideMaskError('Provide one guide byte per oriented image pixel')
+    }
+    if (!Number.isInteger(feather) || feather < 0 || feather > 64) {
+        throw new GuideMaskError('Guide feather must be an integer from 0 to 64 pixels')
+    }
+    return { data: data.subarray(0, width * height), width, height, feather }
+}
 
 export class RemoveBackground extends ModelRuntime {
     constructor({ model = 'Xenova/modnet', ...options }: RemoveBackgroundOptions = {}) {
@@ -53,10 +66,10 @@ export class RemoveBackground extends ModelRuntime {
         super(model, options)
     }
 
-    #cutout(source: Uint8Array, { signal, type, quality, refineEdges = false }: RemoveBackgroundRequest, channels?: 1 | 4) {
+    #cutout(source: Uint8Array, { signal, type, quality, refineEdges = false, guideMask }: RemoveBackgroundRequest, channels?: 1 | 4) {
         signal?.throwIfAborted()
         this.lifetime.throwIfAborted()
-        checkImage(source)
+        const input = checkImage(source)
         if (channels && (type !== undefined || quality !== undefined)) {
             throw new TypeError('Raw output does not take encoding options')
         }
@@ -69,11 +82,14 @@ export class RemoveBackground extends ModelRuntime {
         if (typeof refineEdges !== 'boolean') {
             throw new TypeError('refineEdges must be a boolean')
         }
-        return this.submit(source.byteLength, signal, key => ({
+        const guide = guideMask === undefined ? undefined : checkGuide(guideMask)
+        const bytes = input.byteLength + (guide?.data.byteLength ?? 0)
+        return this.submit(bytes, signal, key => ({
             action: 'predict',
             key,
-            input: copyImage(source),
+            input: copyImage(input),
             refineEdges,
+            ...(guide && { guideMask: { ...guide, data: new Uint8Array(guide.data) } }),
             ...(channels ? { channels } : { type: type ?? 'image/png', quality }),
         }))
     }
@@ -110,7 +126,7 @@ export class RemoveBackground extends ModelRuntime {
         return this.#raw(source, options, 1)
     }
 
-    async* predictBatch(sources: Iterable<Uint8Array>, options: RemoveBackgroundRequest = {}) {
+    async* predictBatch(sources: Iterable<Uint8Array>, options: Omit<RemoveBackgroundRequest, 'guideMask'> = {}) {
         const { type, quality, signal, refineEdges } = options
         const lifetime = this.lifetime
         if (isUint8Array(sources) || typeof sources === 'string') {
@@ -119,6 +135,9 @@ export class RemoveBackground extends ModelRuntime {
         let index = 0
         signal?.throwIfAborted()
         lifetime.throwIfAborted()
+        if ('guideMask' in options && options.guideMask !== undefined) {
+            throw new GuideMaskError('Use a separate prediction for each guided image')
+        }
         for (const source of sources) {
             const result = await this.predict(source, { type, quality, signal, refineEdges })
             signal?.throwIfAborted()

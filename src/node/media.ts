@@ -24,7 +24,10 @@ export const checkImage = (source: Uint8Array) => {
     if (!isUint8Array(source)) {
         throw new InvalidImageType('Pass encoded image bytes, not a path or URL')
     }
-    checkImageBytes(source.byteLength)
+    const size = source.byteLength
+    checkImageBytes(size)
+    // An explicit end keeps the admitted view fixed if a shared buffer grows before the copy.
+    return source.subarray(0, size)
 }
 
 export const copyImage = (source: Uint8Array) => {
@@ -47,11 +50,11 @@ export class Ocr extends ModelRuntime {
     async recognize(source: Uint8Array, { signal, layout = 'block', rotation = 0 }: OcrRequest = {}): Promise<Result<OcrResult>> {
         signal?.throwIfAborted()
         this.lifetime.throwIfAborted()
-        checkImage(source)
+        const input = checkImage(source)
         if (!['auto', 'block', 'line'].includes(layout) || ![0, 90, 180, 270].includes(rotation)) {
             throw new RangeError('Choose auto, block or line layout and 0, 90, 180 or 270 degrees clockwise')
         }
-        const { key, output } = await this.submit(source.byteLength, signal, key => ({ action: 'recognize', key, input: copyImage(source), layout, rotation }))
+        const { key, output } = await this.submit(input.byteLength, signal, key => ({ action: 'recognize', key, input: copyImage(input), layout, rotation }))
         if (!('words' in output) || !Array.isArray(output.words) || output.rotation !== rotation) {
             throw new TypeError('Unexpected OCR result')
         }
