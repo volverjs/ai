@@ -8,11 +8,15 @@ const pause = async (signal: AbortSignal) => {
     signal.throwIfAborted()
 }
 
+const seedDistances = (fields: Fields, i: number, hint: number) => {
+    fields.foreground[i] = hint === 255 ? 0 : fields.limit
+    fields.background[i] = hint === 0 ? 0 : fields.limit
+}
+
 export const pinGuide = async (rgba: Uint8ClampedArray, alpha: Uint8Array, guide: GuideMask, signal: AbortSignal): Promise<Fields | undefined> => {
     // Only the child's private guide copy can double as a distance field.
     const { data, width, feather = 0 } = guide
-    const foreground = feather ? new Uint8Array(data.length) : undefined
-    const limit = 3 * (feather + 1)
+    const fields = feather ? { background: data, foreground: new Uint8Array(data.length), width, limit: 3 * (feather + 1) } : undefined
     let pinned = false
     for (let i = 0; i < data.length; i++) {
         if (i % 262144 === 0) {
@@ -23,12 +27,11 @@ export const pinGuide = async (rgba: Uint8ClampedArray, alpha: Uint8Array, guide
             rgba[4 * i + 3] = hint === 255 ? alpha[i] : 0
             pinned = true
         }
-        if (foreground) {
-            foreground[i] = hint === 255 ? 0 : limit
-            data[i] = hint === 0 ? 0 : limit
+        if (fields) {
+            seedDistances(fields, i, hint)
         }
     }
-    return foreground && pinned ? { background: data, foreground, width, limit } : undefined
+    return pinned ? fields : undefined
 }
 
 // Two mirrored passes approximate Euclidean distance with costs 3 (side) and 4 (diagonal).

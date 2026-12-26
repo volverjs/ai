@@ -16,6 +16,17 @@ env.allowRemoteModels = false
 env.useFSCache = false
 env.logLevel = LogLevel.NONE
 
+// Both raw and encoded cutouts must discard hidden background colors.
+const clearTransparentRgb = (data: Uint8ClampedArray) => {
+    for (let i = 3; i < data.length; i += 4) {
+        if (data[i] === 0) {
+            data[i - 3] = 0
+            data[i - 2] = 0
+            data[i - 1] = 0
+        }
+    }
+}
+
 export const load = async (modelPath: string, id: string) => {
     if (!isNodeImageModel(id)) {
         throw new RangeError('Unsupported image model')
@@ -50,14 +61,7 @@ export const load = async (modelPath: string, id: string) => {
         if (channels === 1) {
             return { width, height, channels, data: pixelBuffer(sourceAlpha(data)) }
         }
-        // Never expose the removed background through the RGB of fully transparent pixels.
-        for (let i = 3; i < data.length; i += 4) {
-            if (data[i] === 0) {
-                data[i - 3] = 0
-                data[i - 2] = 0
-                data[i - 1] = 0
-            }
-        }
+        clearTransparentRgb(data)
         if (channels === 4) {
             return { width, height, channels, data: pixelBuffer(data) }
         }
