@@ -123,7 +123,7 @@ const closePocket = (pixels: Pixels, seeds: Uint8Array, palette: Uint8Array, que
 const clamp = (x: number) => Math.min(1, Math.max(0, x))
 const smooth = (x: number) => x * x * (3 - 2 * x)
 
-const refinePixel = (data: Uint8ClampedArray, offset: number, sums: Int32Array) => {
+const refinePixel = (data: Uint8ClampedArray, offset: number, sums: Int32Array, keepColor: boolean) => {
     const bg = sums[3]
     const fg = sums[7]
     const prior = data[offset + 3] / 255
@@ -149,7 +149,7 @@ const refinePixel = (data: Uint8ClampedArray, offset: number, sums: Int32Array) 
     const estimate = prior + trust * (coverage - prior) * 0.55 * uncertainty ** 2
     const alpha = smooth(clamp((estimate - 0.35) / 0.34))
     data[offset + 3] = 255 * alpha
-    if (alpha > 0) {
+    if (alpha > 0 && !keepColor) {
         // Limit spill correction when the color strongly disagrees with the model, even on a firmed edge.
         const fade = smooth(clamp((solidAlpha - prior * 255) / 30))
         const spill = trust * fade * Math.min(coverage, 1 - coverage)
@@ -159,7 +159,7 @@ const refinePixel = (data: Uint8ClampedArray, offset: number, sums: Int32Array) 
     }
 }
 
-export const refineMatte = async (pixels: Pixels, seeds: Uint8Array, signal: AbortSignal, pause: () => Promise<void> = yieldToMessages) => {
+export const refineMatte = async (pixels: Pixels, seeds: Uint8Array, signal: AbortSignal, pause: () => Promise<void> = yieldToMessages, guide?: Uint8Array) => {
     signal.throwIfAborted()
     const { data, width, height } = pixels
     const palette = classify(data, seeds)
@@ -198,7 +198,8 @@ export const refineMatte = async (pixels: Pixels, seeds: Uint8Array, signal: Abo
                 closePocket(pixels, seeds, palette, queue, i)
             }
             if (seeds[i] === visited) {
-                refinePixel(data, 4 * i, sums)
+                // Keep hints protect RGB writes only. They must not affect the model's color evidence.
+                refinePixel(data, 4 * i, sums, guide?.[i] === 255)
             }
         }
     }

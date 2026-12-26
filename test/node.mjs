@@ -104,6 +104,109 @@ const verifyPixels = async (remover, input, reference, refineEdges) => {
     }
 }
 
+const verifyThinEdges = async (remover) => {
+    const input = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="192" height="128">
+        <rect width="192" height="128" fill="#ddd"/>
+        <ellipse cx="96" cy="101" rx="68" ry="8" fill="black" opacity="0.35"/>
+        <rect x="46" y="46" width="100" height="54" rx="12" fill="#222"/>
+        <path d="M96 46L112 10" stroke="#222" stroke-width="2"/>
+    </svg>`)).png().toBuffer()
+    const reference = (await remover.predictPixels(input, { refineEdges: true })).output.data
+    const data = new Uint8Array(192 * 128).fill(128)
+    const keepStart = 50
+    const keepEnd = 90
+    const removeStart = 114
+    data.fill(0, removeStart * 192)
+    for (let y = keepStart; y < keepEnd; y++) {
+        data.fill(255, y * 192 + 52, y * 192 + 140)
+    }
+    for (const feather of [0, 2, 4, 8]) {
+        const guideMask = { data, width: 192, height: 128, feather }
+        const result = await remover.predictPixels(input, { guideMask, refineEdges: true })
+        const pixels = result.output.data
+        const stride = 4 * 192
+        for (const [from, to] of [[0, keepStart - feather], [keepEnd + feather, removeStart - feather]]) {
+            assert(from < to, 'Each comparison must cover pixels outside the feathered band')
+            assert(pixels.subarray(from * stride, to * stride).equals(reference.subarray(from * stride, to * stride)))
+        }
+        assert(pixels.subarray(removeStart * stride).every(byte => byte === 0))
+    }
+}
+
+const verifyGuide = async (remover, baseline) => {
+    const source = await sharp(png).ensureAlpha().raw().toBuffer()
+    const data = new Uint8Array(width * height).fill(128)
+    const guideMask = { data, width, height, feather: 4 }
+    const options = { guideMask, refineEdges: true }
+    assert((await remover.predict(png, options)).output.equals(baseline.output))
+    const refined = await sharp(baseline.output).ensureAlpha().raw().toBuffer()
+    // Pin the reliable foreground and background samples surrounding the uncertain edge.
+    const hints = new Uint8Array(data.length).fill(128)
+    for (let i = 0; i < hints.length; i++) {
+        const a = refined[4 * i + 3]
+        if (a === 0 || a === 255) {
+            hints[i] = a
+        }
+    }
+    const guided = await remover.predictPixels(png, { refineEdges: true, guideMask: { data: hints, width, height } })
+    for (let i = 0; i < hints.length; i++) {
+        if (hints[i] === 128) {
+            assert.equal(guided.output.data.readUInt32LE(4 * i), refined.readUInt32LE(4 * i), 'Hard hints must not change undecided pixels')
+        }
+    }
+    await assert.rejects(remover.predictMask(jpeg, options), { code: 'ERR_AI_GUIDE_MASK' })
+    const oriented = { width: height, height: width, data: new Uint8Array(data.length).fill(255) }
+    const restored = (await remover.predictPixels(jpeg, { guideMask: oriented, refineEdges: true })).output
+    assert.deepEqual([restored.width, restored.height], [height, width])
+    assert(restored.data.equals(await sharp(jpeg).autoOrient().ensureAlpha().raw().toBuffer()))
+    const end = Math.floor(height / 3) * width
+    data.fill(255, 0, end)
+    data.fill(0, end * 2)
+    const snapshot = data.slice()
+    const prediction = remover.predictPixels(png, options)
+    data.fill(0)
+    const { output } = await prediction
+    assert(!(await remover.predictMask(png, options)).output.data.some(Boolean))
+    data.set(snapshot)
+    for (let i = 0; i < data.length; i++) {
+        const offset = 4 * i
+        assert(output.data[offset + 3] <= source[offset + 3])
+        if (data[i] === 0 || !source[offset + 3]) {
+            assert.equal(output.data.readUInt32LE(offset), 0)
+        }
+        else if (data[i] === 255) {
+            assert.equal(output.data.readUInt32LE(offset), source.readUInt32LE(offset))
+        }
+    }
+    const encoded = await remover.predict(png, options)
+    const mask = await remover.predictMask(png, options)
+    const hard = await remover.predictMask(png, { refineEdges: true, guideMask: { data, width, height } })
+    for (let i = end; i < 2 * end; i++) {
+        assert.equal(hard.output.data[i], refined[4 * i + 3])
+        if (i >= end + width * guideMask.feather && i < 2 * end - width * guideMask.feather) {
+            assert.equal(output.data.readUInt32LE(4 * i), refined.readUInt32LE(4 * i))
+        }
+    }
+    const first = end
+    const last = 2 * end - 1
+    let changed = false
+    for (let x = 0; x < width; x++) {
+        const i = first + x
+        const j = last - x
+        const ceiling = source[4 * i + 3]
+        assert.equal(mask.output.data[i], Math.round((4 * ceiling + hard.output.data[i]) / 5))
+        assert.equal(mask.output.data[j], Math.round(hard.output.data[j] / 5))
+        changed ||= mask.output.data[i] !== hard.output.data[i] || mask.output.data[j] !== hard.output.data[j]
+    }
+    assert(changed, 'Feathering should reduce the step at the guide boundary')
+    assert(output.data.equals(await sharp(encoded.output).ensureAlpha().raw().toBuffer()))
+    assert(mask.output.data.equals(await sharp(encoded.output).extractChannel(3).raw().toBuffer()))
+    const lossy = await remover.predict(png, { ...options, type: 'image/webp' })
+    assert(mask.output.data.equals(await sharp(lossy.output).extractChannel(3).raw().toBuffer()))
+    assert.deepEqual(data, snapshot)
+    assert((await remover.predict(png, { refineEdges: true })).output.equals(baseline.output))
+}
+
 for (const model of ['BritishWerewolf/U-2-Netp', 'Xenova/modnet']) {
     const remover = new RemoveBackground({ model, modelPath, device: 'cpu', maxPending: 2 })
     try {
@@ -152,6 +255,8 @@ for (const model of ['BritishWerewolf/U-2-Netp', 'Xenova/modnet']) {
         assert.notDeepEqual(refined.output, one.output)
         await verifyPixels(remover, png, one, false)
         await verifyPixels(remover, png, refined, true)
+        await verifyGuide(remover, refined)
+        await verifyThinEdges(remover)
         await verifyPixels(remover, jpeg, await remover.predict(jpeg, { refineEdges: true }), true)
         await verifyPixels(remover, webp, await remover.predict(webp), false)
         for (const input of [cmyk, grayscale, sixteenBit]) {
@@ -168,7 +273,7 @@ for (const model of ['BritishWerewolf/U-2-Netp', 'Xenova/modnet']) {
             assert.deepEqual(item.output, refined.output)
         }
         assert.deepEqual((await remover.predict(png, { refineEdges: false })).output, one.output)
-        console.log('PASS:', model, 'CPU init (ms)', Math.round(initialized - start), 'PNG, JPEG orientation, WebP, RGBA and alpha parity, cancellation, retry, batch and optional edge refinement')
+        console.log('PASS:', model, 'CPU init (ms)', Math.round(initialized - start), 'PNG, EXIF, WebP, RGBA and alpha parity, guided feathering, cancellation, retry, batch and refinement')
     }
     finally {
         await remover.terminate()

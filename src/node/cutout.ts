@@ -7,7 +7,9 @@ import { models } from '../models.js'
 import { segment } from '../workers/imageMatte.js'
 import { refineMatte, sourceAlpha } from '../workers/refineEdges.js'
 import { isNodeImageModel, verifiedDirectory } from './assets.js'
+import { featherGuide, pinGuide } from './guideMask.js'
 import { decode, pixelBuffer } from './image.js'
+import { GuideMaskError } from './protocol.js'
 
 // These settings are process-wide. Only the dedicated child may load this module.
 env.allowRemoteModels = false
@@ -26,15 +28,25 @@ export const load = async (modelPath: string, id: string) => {
         ...options,
         session_options: { intraOpNumThreads: Math.min(4, availableParallelism()) },
     })
-    return async ({ input, type, quality = 0.8, refineEdges, channels }: Prediction, signal: AbortSignal) => {
+    return async ({ input, type, quality = 0.8, refineEdges, channels, guideMask }: Prediction, signal: AbortSignal) => {
         const pixels = await decode(input)
         signal.throwIfAborted()
-        const alpha = refineEdges ? sourceAlpha(pixels.data) : undefined
-        await segment(model, processor, pixels, signal)
-        if (alpha) {
-            await refineMatte(pixels, alpha, signal, setImmediate)
-        }
         const { data, width, height } = pixels
+        if (guideMask && (guideMask.width !== width || guideMask.height !== height || guideMask.data.length !== width * height)) {
+            throw new GuideMaskError('Match the guide to the image dimensions after EXIF orientation')
+        }
+        const alpha = refineEdges || guideMask ? sourceAlpha(data) : undefined
+        await segment(model, processor, pixels, signal)
+        if (refineEdges && alpha) {
+            // The guide needs original coverage after refinement has reused its seeds.
+            await refineMatte(pixels, guideMask ? alpha.slice() : alpha, signal, setImmediate, guideMask?.data)
+        }
+        if (guideMask && alpha) {
+            const fields = await pinGuide(data, alpha, guideMask, signal)
+            if (fields) {
+                await featherGuide(data, alpha, fields, signal)
+            }
+        }
         if (channels === 1) {
             return { width, height, channels, data: pixelBuffer(sourceAlpha(data)) }
         }

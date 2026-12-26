@@ -31,10 +31,11 @@ const encoder = new Embedding({ model: 'Xenova/all-MiniLM-L6-v2', modelPath: roo
 const remover = new RemoveBackground({ modelPath: root, maxPending: 2 })
 try {
     await assert.rejects(remover.predictMask(Buffer.alloc(0)), { code: 'ERR_AI_IMAGE_INVALID' })
+    await assert.rejects(remover.predictMask(png, { guideMask: { width: 1, height: 1, data: original } }), { code: 'ERR_AI_GUIDE_MASK' })
     await assert.rejects(remover.predictPixels(png, { type: 'image/png' }), TypeError)
     const missing = /Cannot load the local model/
     await Promise.all([
-        assert.rejects(remover.predictPixels(png), missing),
+        assert.rejects(remover.predictPixels(png, { guideMask: { width: 1, height: 1, data: original.subarray(3), feather: 4 } }), missing),
         assert.rejects(remover.predictMask(png), missing),
         assert.rejects(remover.predict(png), { code: 'ERR_AI_BUSY' }),
     ])

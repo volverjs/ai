@@ -259,8 +259,15 @@ const model: NodeImageModel = 'BritishWerewolf/U-2-Netp'
 const remover = new RemoveBackground({ model, device: 'cpu', modelPath: './models' })
 const image = Buffer.alloc(20)
 const result: Buffer = (await remover.predict(image, { refineEdges: true })).output
-import type { PixelOutput, PixelRequest } from '@volverjs/ai/node'
-const options: PixelRequest = { refineEdges: true, signal: AbortSignal.timeout(1000) }
+import type { GuideMask, PixelOutput, PixelRequest } from '@volverjs/ai/node'
+const guideMask: GuideMask = { width: 4, height: 3, data: Buffer.alloc(12, 128), feather: 2 }
+const options: PixelRequest = { guideMask, refineEdges: true, signal: AbortSignal.timeout(1000) }
+const guided: Buffer = (await remover.predict(image, { guideMask, type: 'image/webp' })).output
+await remover.predictMask(image, { guideMask })
+// @ts-expect-error A shared batch guide cannot track individual image geometry.
+remover.predictBatch([image], { guideMask })
+// @ts-expect-error One byte per pixel, not probabilities or RGBA.
+remover.predictPixels(image, { guideMask: { width: 4, height: 3, data: new Float32Array(12) } })
 const pixels: PixelOutput<4> = (await remover.predictPixels(image, options)).output
 const mask: PixelOutput<1> = (await remover.predictMask(image)).output
 const rgba: Buffer = pixels.data

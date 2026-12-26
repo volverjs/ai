@@ -529,6 +529,99 @@ it('rejects encoding options and invalid raw requests before loading the model',
     expect(fork).not.toHaveBeenCalled()
 })
 
+it('rejects invalid guides and shared batch guides before starting a child', async () => {
+    const r = new RemoveBackground()
+    const guideMask = { data: new Uint8Array(2), width: 2, height: 1 }
+    const invalid = { code: 'ERR_AI_GUIDE_MASK' }
+    for (const change of [
+        { width: 0 },
+        { width: 0.5 },
+        { height: -1 },
+        { width: 8193 },
+        { height: 8193 },
+        { width: 4097, height: 4096 },
+        { data: new Uint8Array(3) },
+        { data: new Int8Array(2) },
+        { feather: -1 },
+        { feather: 65 },
+        { feather: 1.5 },
+        { feather: Number.NaN },
+        { feather: null },
+    ]) {
+        await expect(r.predictPixels(image, { guideMask: { ...guideMask, ...change } as never })).rejects.toMatchObject(invalid)
+    }
+    await expect(r.predictMask(image, { guideMask: null as never })).rejects.toMatchObject(invalid)
+    await expect(r.predictBatch([image], { guideMask } as never).next()).rejects.toMatchObject(invalid)
+    await r.terminate()
+    expect(fork).not.toHaveBeenCalled()
+})
+
+it('copies only the admitted guide view and never forwards unrelated properties', async () => {
+    const r = new RemoveBackground()
+    const backing = Buffer.from([7, 0, 128, 255, 8])
+    const guideMask = { data: backing.subarray(1, 4), width: 3, height: 1, feather: 2, private: 'unused' }
+    const first = r.predict(image, { guideMask })
+    backing.fill(9)
+    guideMask.feather = 0
+    guideMask.width = 1
+    const [child] = children
+    child.reply(ready)
+    const request = child.messages[1]
+    expect(request).toMatchObject({ action: 'predict', type: 'image/png' })
+    if (request.action !== 'predict') {
+        throw new Error('Expected cutout request')
+    }
+    expect(request.guideMask).toEqual({ width: 3, height: 1, data: new Uint8Array([0, 128, 255]), feather: 2 })
+    expect(request.guideMask?.data.buffer.byteLength).toBe(3)
+    child.finish(1)
+    await first
+    await r.terminate()
+})
+
+it.each(['cutout', 'ocr'])('does not copy bytes appended to growing views after %s admission', async (kind) => {
+    const r = kind === 'ocr' ? new Ocr({ language: 'en' }) : new RemoveBackground()
+    const imageBuffer = new SharedArrayBuffer(5, { maxByteLength: 10 })
+    const guideBuffer = new SharedArrayBuffer(4, { maxByteLength: 8 })
+    const input = new Uint8Array(imageBuffer, 1)
+    const data = new Uint8Array(guideBuffer, 1)
+    input.set(image)
+    data.set([0, 128, 255])
+    const signal = new AbortController().signal
+    // Simulate another thread growing both stores between validation and the queued copy.
+    vi.spyOn(signal, 'throwIfAborted').mockImplementationOnce(() => {}).mockImplementationOnce(() => {
+        imageBuffer.grow(10)
+        guideBuffer.grow(8)
+    })
+    const first = r instanceof Ocr
+        ? r.recognize(input, { signal })
+        : r.predict(input, { signal, guideMask: { data, width: 3, height: 1 } })
+    const [child] = children
+    child.reply(ready)
+    const request = child.messages[1]
+    const stopped = expect(first).rejects.toMatchObject(closed)
+    await r.terminate()
+    await stopped
+    expect([input.byteLength, data.byteLength]).toEqual([9, 7])
+    expect(request).toMatchObject({ action: kind === 'ocr' ? 'recognize' : 'predict', input: image })
+    if (request.action === 'predict') {
+        expect(request.guideMask?.data).toEqual(new Uint8Array([0, 128, 255]))
+    }
+})
+
+it('counts guides against the 64 MiB limit and releases queued guide bytes on abort', async () => {
+    const r = new RemoveBackground({ maxPending: 5 })
+    const guideMask = { width: 4096, height: 4096, data: new Uint8Array(4096 * 4096) }
+    const controller = new AbortController()
+    const requests = [r.predict(image, { guideMask }), r.predictMask(image, { guideMask })]
+    const queued = r.predictPixels(image, { guideMask, signal: controller.signal })
+    await expect(r.predictMask(image, { guideMask })).rejects.toMatchObject({ code: 'ERR_AI_BUSY' })
+    controller.abort()
+    await expect(queued).rejects.toMatchObject({ name: 'AbortError' })
+    const results = Promise.allSettled([...requests, r.predict(image, { guideMask })])
+    await r.terminate()
+    expect(await results).toMatchObject(Array.from({ length: 3 }, () => ({ status: 'rejected', reason: closed })))
+})
+
 it('shares admission and cancellation between pixel, mask and encoded jobs', async () => {
     const r = new RemoveBackground({ maxPending: 2 })
     const abort = new AbortController()
