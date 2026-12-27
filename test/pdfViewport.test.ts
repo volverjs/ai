@@ -1,14 +1,14 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
-import { usePdfViewport } from '../docs/composables/usePdfViewport'
+import { passageAnchor, usePdfViewport } from '../docs/composables/usePdfViewport'
 
-const setup = () => {
+const setup = (anchor?: () => { x: number, y: number } | undefined) => {
     const view = document.createElement('div')
     const canvas = document.createElement('canvas')
     view.append(canvas)
     const page = ref(1)
     const scope = effectScope()
-    const api = scope.run(() => usePdfViewport(ref(view), () => page.value))!
+    const api = scope.run(() => usePdfViewport(ref(view), () => page.value, anchor))!
     Object.defineProperties(view, {
         clientWidth: { value: 400 },
         clientHeight: { value: 560 },
@@ -30,6 +30,45 @@ const setup = () => {
     }
     return { ...api, page, view, scope, pointer, captured }
 }
+
+it('targets the literal word only for complete coverage and otherwise uses a verified box', () => {
+    const first = { x: 10, y: 120, width: 40, height: 20 }
+    const code = { x: 80, y: 120, width: 40, height: 20 }
+    const hit = { text: 'Code AX-204.', coverage: 'full' as const, regions: [first, code] }
+    expect(passageAnchor(hit, 'ax-204')).toBe(code)
+    expect(passageAnchor({ ...hit, text: 'Code\u0085AX-204.' }, 'ax-204')).toBe(code)
+    expect(passageAnchor(hit, 'what is the code?')).toBe(first)
+    expect(passageAnchor({ ...hit, coverage: 'partial' }, 'ax-204')).toBe(first)
+    expect(passageAnchor({ ...hit, coverage: 'none', regions: [] }, 'code')).toBeUndefined()
+})
+
+it('reveals the outer viewport, focuses the canvas once and keeps the selected point visible through zoom and fit', async () => {
+    const { view, scope, reveal, change, fit } = setup(() => ({ x: view.scrollWidth * 0.75, y: view.scrollHeight * 0.8 }))
+    const canvas = view.querySelector('canvas')!
+    const focus = vi.spyOn(canvas, 'focus')
+    const viewer = document.createElement('div')
+    viewer.append(view)
+    const toolbarScroll = vi.spyOn(viewer, 'scrollIntoView')
+    const previewScroll = vi.spyOn(view, 'scrollIntoView')
+    try {
+        reveal(canvas, viewer)
+        expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+        expect(toolbarScroll).toHaveBeenCalledWith(expect.objectContaining({ block: 'start' }))
+        expect(previewScroll).toHaveBeenCalledWith(expect.objectContaining({ block: 'nearest' }))
+        for (let i = 0; i < 6; i++) {
+            await change(1)
+            expect(view.scrollLeft + 200).toBeCloseTo(view.scrollWidth * 0.75)
+            expect(view.scrollTop + 280).toBeCloseTo(view.scrollHeight * 0.8)
+        }
+        fit()
+        await nextTick()
+        expect(view.scrollTop + 280).toBeCloseTo(view.scrollHeight * 0.8)
+        expect(focus).toHaveBeenCalledOnce()
+    }
+    finally {
+        scope.stop()
+    }
+})
 
 it('keeps the clicked point anchored, respects zoom limits and resets both axes to fit', async () => {
     const { change, fit, zoom, maxZoom, view, scope } = setup()
