@@ -2,9 +2,10 @@ import type { PageReply, ReaderOptions } from './stream.js'
 import { assetRoot } from '../assetRoot.js'
 import { waitForMedia } from '../media.js'
 import PdfWorker from '../workers/pdf?worker'
-import { DocumentError, MAX_PDF_BYTES, PageReader } from './stream.js'
+import { copyPdf, DocumentError, MAX_PDF_BYTES, PageReader } from './stream.js'
 
 export { pdfAsset } from './asset.js'
+export { type DocumentPassage, type PassageOptions, type PassageRequest, splitDocumentPage } from './passages.js'
 export { type DocumentBlock, DocumentError, type DocumentPage, type DocumentRequest, MAX_PDF_BYTES, MAX_PDF_PAGES } from './stream.js'
 export type DocumentReaderOptions = ReaderOptions & { assetBaseUrl?: string }
 
@@ -36,8 +37,8 @@ export class DocumentReader extends PageReader<Blob | Uint8Array> {
                 throw new DocumentError('input')
             }
         }
-        if (source instanceof Uint8Array && source.byteLength <= MAX_PDF_BYTES) {
-            return new Uint8Array(source)
+        if (source instanceof Uint8Array) {
+            return copyPdf(source)
         }
         throw new DocumentError('input')
     }

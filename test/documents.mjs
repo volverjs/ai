@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { copyFile, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import process from 'node:process'
-import { DocumentReader, MAX_PDF_PAGES } from '@volverjs/ai/node'
+import { createKeywordSearch, DocumentReader, MAX_PDF_PAGES, splitDocumentPage } from '@volverjs/ai/node'
 
 const modelPath = join(import.meta.dirname, 'local assets')
 await mkdir(modelPath)
@@ -65,6 +65,22 @@ for (const page of [one, two]) {
 }
 assert.equal((await pages.next()).value.source, 'none')
 assert((await pages.next()).done)
+const failure = new Error('Rejected progress')
+await assert.rejects(reader.readPassages(fixture(), {
+    documentId: 'v1',
+    onProgress: async () => {
+        throw failure
+    },
+}), error => error === failure)
+const progress = []
+const passages = await reader.readPassages(fixture(), { documentId: 'v1', onProgress: (page, total) => progress.push([page, total]) })
+assert.deepEqual(progress, [[1, 3], [2, 3], [3, 3]])
+assert.equal(passages.length, 2)
+assert.deepEqual(passages[1], splitDocumentPage('v1', two)[0])
+assert.deepEqual(passages[1].regions, two.blocks.map(({ x, y, width, height }) => ({ x, y, width, height })))
+const keyword = createKeywordSearch(passages, { id: 'id', fields: ['text'] })
+assert.deepEqual(keyword('pdf').map(({ item }) => item.page), [1, 2])
+assert(!passages.some(row => 'preview' in row))
 const auto = new DocumentReader({ modelPath, language: 'en', ocr: 'auto' })
 const stream = auto.read(fixture())
 assert.equal((await stream.next()).value.preview, undefined)

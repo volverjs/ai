@@ -312,6 +312,10 @@ async function extract(file: File, signal: AbortSignal) {
 
 In Node, import from `@volverjs/ai/node` and pass PDF bytes instead of a `File`. Before deployment run `pnpm exec volver-ai models install pdfium` and, for the example above, `pnpm exec volver-ai models install ocr-it`. Verify the local assets before making the directory read-only. PDF pages do not require Sharp or Transformers.js. See the [document guide](docs/contents/documents.md) for optional downloads, CLI usage, Vue, coordinates and limits. Compare text against the original: automatic OCR skips pages with even a single embedded letter or digit.
 
+### Search PDF passages
+
+Version 0.7.0 adds `reader.readPassages(input, { documentId })`. Supply a stable ID for one document revision. Results keep page numbers, exact text offsets, extraction source and any unambiguous word boxes, without storing previews. Use `createKeywordSearch` without an embedding model, or index the same passages with `SemanticSearch` for hybrid or semantic ranking. The [document search guide](docs/contents/documents.md#search-all-pages) covers citations, updates and snapshots.
+
 ## Image OCR
 
 In 0.4.0, `Ocr` reads printed Italian or English from a local PNG, JPEG or WebP. Choose the language explicitly. The first call loads the Tesseract WASM runtime and just that language (about 4.5 MB for Italian or 5.8 MB for English). No GPU or Transformers.js model is required.
@@ -927,10 +931,11 @@ See [GitHub Releases](https://github.com/volverjs/ai/releases) for published ver
 
 ### 0.7.0: Document search
 
-- [ ] Evaluate reusing the open PDF while navigating. Measure repeat latency and memory, release resources on close or inactivity and avoid retaining a full set of previews.
-- [ ] Split long pages into passages with stable document IDs, page numbers, offsets and references to the original regions.
-- [ ] Compare keyword and hybrid retrieval against annotated queries. Highlight the matching passage and show how to provide cited context to external applications.
-- [ ] Verify incremental replacements, removals and snapshot compatibility when segmentation or normalization changes. Consider approximate search only if exact ranking misses a measured latency target.
+- [x] [Measure repeat latency and memory](test/RELEASE.md#pdf-navigation-experiment) with and without reusing an open PDF on Node. Keep one session per scan and avoid retaining a full set of previews.
+- [x] Split long pages into passages with stable document IDs, page numbers, offsets and references to the original regions.
+- [x] [Compare keyword and hybrid retrieval](test/RELEASE.md#passage-checks) against annotated synthetic queries. Highlight the matching passage and show how to provide cited context to external applications.
+- [x] Verify incremental replacements, removals and snapshot compatibility when segmentation or query normalization changes. Keep exact ranking until it misses a measured latency target.
+- [x] [Check search, highlights, cancellation and memory](test/RELEASE.md#browser-passage-checks) on desktop Chrome and a physical Android phone with synthetic PDFs. Keep longer-lived sessions out of the default path.
 
 ### 0.8.0: Structured extraction
 

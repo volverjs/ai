@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import { SemanticSearch as CoreSearch, embeddingIdentity } from '@volverjs/ai'
-import { Embedding, InvalidIndexError, SemanticSearch } from '@volverjs/ai/node'
+import { createKeywordSearch, Embedding, InvalidIndexError, SemanticSearch, splitDocumentPage } from '@volverjs/ai/node'
 
 const multilingual = 'Xenova/paraphrase-multilingual-MiniLM-L12-v2'
 const english = 'Xenova/all-MiniLM-L6-v2'
@@ -16,6 +16,49 @@ const rows = [
 ]
 const options = { id: 'id', fields: ['title'] }
 const modelPath = process.argv[2]
+
+const comparePassages = async (model, encoder) => {
+    const pages = [
+        ['terms', 1, 'Return unopened goods within thirty days.\n\nRefunds go to the original payment card.'],
+        ['terms', 2, 'The battery warranty lasts two years.\n\nFor repairs, include form RMA-17.'],
+        ['manual', 1, 'Disconnect the power cord before cleaning.\n\nReplace the air filter every six months.'],
+        ['manual', 2, 'A flashing red light indicates overheating.\n\nPress the reset switch to restore factory settings.'],
+    ]
+    const queries = [
+        ['RMA-17', 'terms', 2, 'For repairs'],
+        ['battery warranty', 'terms', 2, 'The battery'],
+        ['air filter', 'manual', 1, 'Replace'],
+        ['factory settings', 'manual', 2, 'Press'],
+        ['How long can I send my purchase back?', 'terms', 1, 'Return'],
+        ['Where will I get my money back?', 'terms', 1, 'Refunds'],
+        ['What should I unplug before washing?', 'manual', 1, 'Disconnect'],
+        ['Why is the indicator blinking?', 'manual', 2, 'A flashing'],
+    ]
+    const items = pages.flatMap(([id, number, text]) => splitDocumentPage(id, { number, pageCount: 2, text, source: 'native', width: 800, height: 900, blocks: [] }))
+    const search = new SemanticSearch(encoder)
+    const selection = { id: 'id', fields: ['text'] }
+    const keyword = createKeywordSearch(items, selection)
+    assert.equal(await search.index(items, selection), 8)
+    const counts = { keyword: 0, semantic: 0, hybrid: 0 }
+    for (const [query, doc, page, prefix] of queries) {
+        const result = await search.compare(query)
+        assert.deepEqual(result.keyword, keyword(query))
+        const target = items.find(row => row.documentId === doc && row.page === page && row.text.startsWith(prefix))
+        assert(target)
+        for (const mode of Object.keys(counts)) {
+            counts[mode] += Number(result[mode][0]?.id === target.id)
+        }
+    }
+    assert.equal(keyword('RMA-17')[0].item.page, 2)
+    assert(counts.keyword >= 5, 'Keyword retrieval regressed on the annotated fixture')
+    assert(counts.semantic >= 6, 'Semantic retrieval regressed on the annotated fixture')
+    assert(counts.hybrid >= 6, 'Hybrid retrieval regressed on the annotated fixture')
+    const restored = new CoreSearch(encoder)
+    await restored.importIndex(await search.exportIndex(), items, selection)
+    assert.deepEqual(restored.indexStats, { encoded: 0, reused: items.length })
+    console.log(`Document passage top-1 out of ${queries.length} synthetic queries (${model})`, counts)
+}
+
 const run = async (model) => {
     const root = await mkdtemp(join(tmpdir(), 'search mirror-'))
     const encoder = new Embedding({ modelPath, model, maxPending: 2 })
@@ -70,6 +113,7 @@ const run = async (model) => {
         await index.update({ remove: [3], upsert: [rows[0]] })
         assert.deepEqual(index.indexStats, { encoded: 1, reused: 1 })
         assert.equal((await index.search(query, { mode: 'semantic', topK: 1 }))[0].id, 2)
+        await comparePassages(model, encoder)
         console.log(`PASS: ${model} CPU vectors, abort, queue saturation, cross-entry VVAI and incremental search`)
     }
     finally {

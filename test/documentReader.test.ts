@@ -2,7 +2,7 @@ import type { PageCommand, PageReply } from '../src/documents/stream'
 import { afterEach, expect, it, vi } from 'vitest'
 import { effectScope } from 'vue'
 import { DocumentReader, MAX_PDF_BYTES } from '../src/documents'
-import { PageReader } from '../src/documents/stream'
+import { copyPdf, PageReader } from '../src/documents/stream'
 import { useDocumentReader } from '../src/vue/useDocumentReader'
 
 const input = new TextEncoder().encode('%PDF-1.4')
@@ -44,6 +44,133 @@ it('validates input and OCR consent before launching a parser', async () => {
     }
     await expect(reader.read(input, { page: 0 }).next()).rejects.toThrow(RangeError)
     await expect(reader.read(input, { signal: AbortSignal.abort() }).next()).rejects.toMatchObject({ name: 'AbortError' })
+})
+
+it('copies only the checked PDF view when shared memory grows', () => {
+    const shared = new SharedArrayBuffer(input.length + 2, { maxByteLength: 100 })
+    const view = new Uint8Array(shared, 2)
+    view.set(input)
+    Object.defineProperty(view, 'byteLength', {
+        get() {
+            const length = view.length
+            shared.grow(100)
+            return length
+        },
+    })
+    const copy = copyPdf(view)
+    view.fill(0)
+    expect(copy).toEqual(input)
+    expect(copy.buffer.byteLength).toBe(input.length)
+})
+
+it('collects a complete document in one session without asking for previews', async () => {
+    const { reader, sent, close, reply } = harness()
+    vi.useFakeTimers()
+    const pending = reader.readPassages(input, { documentId: 'v1' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent).toHaveLength(1)
+    reply(1)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent).toHaveLength(2)
+    reply(2)
+    expect((await pending).map(hit => hit.page)).toEqual([1, 2])
+    expect(sent.map(message => message.preview)).toEqual([false, false])
+    expect(close).toHaveBeenCalledOnce()
+})
+
+it('waits for asynchronous progress and stops at the first rejection without publishing a partial document', async () => {
+    vi.useFakeTimers()
+    const { reader, sent, close, reply } = harness()
+    const progress = Promise.withResolvers<void>()
+    const failure = new Error('progress failed')
+    const pending = reader.readPassages(input, { documentId: 'v1', onProgress: () => progress.promise })
+    await vi.advanceTimersByTimeAsync(0)
+    reply(1)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent).toHaveLength(1)
+    progress.reject(failure)
+    await expect(pending).rejects.toBe(failure)
+    expect(close).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+})
+
+it.each(['abort', 'terminate', 'timeout'])('interrupts a pending final progress callback on %s', async (action) => {
+    vi.useFakeTimers()
+    const { reader, reply, close } = harness()
+    const controller = new AbortController()
+    const progress = Promise.withResolvers<void>()
+    const onProgress = vi.fn((page: number) => page === 2 ? progress.promise : undefined)
+    const pending = reader.readPassages(input, { documentId: 'v1', signal: controller.signal, onProgress })
+    await vi.advanceTimersByTimeAsync(0)
+    reply(1)
+    await vi.advanceTimersByTimeAsync(0)
+    reply(2)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(onProgress).toHaveBeenLastCalledWith(2, 2)
+    expect(close).toHaveBeenCalledOnce()
+    if (action === 'abort') {
+        const reason = { stop: true }
+        controller.abort(reason)
+        await expect(pending).rejects.toBe(reason)
+    }
+    else if (action === 'terminate') {
+        await reader.terminate()
+        await expect(pending).rejects.toMatchObject({ name: 'InvalidStateError' })
+    }
+    else {
+        vi.advanceTimersByTime(100)
+        await expect(pending).rejects.toMatchObject({ code: 'timeout' })
+    }
+    progress.reject(new Error('late rejection'))
+    expect(vi.getTimerCount()).toBe(0)
+})
+
+it('reports the page of an oversized grapheme without returning any earlier passages', async () => {
+    const { reader } = harness()
+    const onProgress = vi.fn()
+    vi.spyOn(reader, 'read').mockImplementation(async function* () {
+        yield { ...result, blocks: [] }
+        yield { ...result, blocks: [], text: '👨🏿‍👩🏿‍👧🏿‍👦🏿', number: 2 }
+    })
+    await expect(reader.readPassages(input, { documentId: 'v1', maxLength: 16, onProgress })).rejects.toMatchObject({ code: 'limit', page: 2 })
+    expect(onProgress).toHaveBeenCalledExactlyOnceWith(1, 2)
+})
+
+it('rejects invalid passage options before opening a file and discards interrupted documents', async () => {
+    const { reader, sent, close, reply, fail } = harness()
+    await expect(reader.readPassages(input, { documentId: ' ' })).rejects.toThrow(TypeError)
+    await expect(reader.readPassages(input, { documentId: 'id', maxLength: 0 })).rejects.toThrow(RangeError)
+    expect(sent).toHaveLength(0)
+    vi.useFakeTimers()
+    const pending = reader.readPassages(input, { documentId: 'id' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent).toHaveLength(1)
+    reply(1)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent).toHaveLength(2)
+    fail()
+    await expect(pending).rejects.toMatchObject({ code: 'stopped', page: 2 })
+    expect(close).toHaveBeenCalledOnce()
+})
+
+it('honors cancellation during the last progress notification and bounds collected passages', async () => {
+    const { reader } = harness()
+    const controller = new AbortController()
+    const abort = { stop: true }
+    const read = vi.spyOn(reader, 'read').mockImplementation(async function* () {
+        yield { ...result, blocks: [], pageCount: 1 }
+    })
+    await expect(reader.readPassages(input, { documentId: 'v1', signal: controller.signal, onProgress: () => controller.abort(abort) })).rejects.toBe(abort)
+    read.mockImplementation(async function* () {
+        yield { ...result, blocks: [], text: 'a\n\n'.repeat(10001) }
+    })
+    await expect(reader.readPassages(input, { documentId: 'v1' })).rejects.toMatchObject({ code: 'limit', page: 1 })
+    read.mockImplementation(async function* () {
+        for (let number = 1; number <= 11; number++) {
+            yield { ...result, blocks: [], number, pageCount: 11, text: ' '.repeat(100000) }
+        }
+    })
+    await expect(reader.readPassages(input, { documentId: 'v1' })).rejects.toMatchObject({ code: 'limit', page: 11 })
 })
 
 it('releases the reader on abort before a slow browser file finishes loading', async () => {

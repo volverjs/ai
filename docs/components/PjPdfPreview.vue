@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import type { DocumentPage } from '~/documents'
+import type { DocumentPage, DocumentPassage } from '~/documents'
 import { VvAlert, VvButton, VvDialog, VvSelect } from '@volverjs/ui-vue/components'
 import { computed, nextTick, ref, watch } from 'vue'
-import { usePdfViewport } from '@/composables/usePdfViewport'
+import { passageAnchor, usePdfViewport } from '@/composables/usePdfViewport'
 
-const props = defineProps<{ page: DocumentPage, busy: boolean, error?: string }>()
+const props = defineProps<{ page: DocumentPage, busy: boolean, error?: string, passage?: DocumentPassage, query?: string }>()
 const emit = defineEmits<{ navigate: [page: number], cancel: [] }>()
 const target = ref<HTMLElement>()
 const canvas = ref<HTMLCanvasElement>()
+const viewer = ref<HTMLElement>()
 const viewport = ref<HTMLElement>()
 const expandButton = ref<InstanceType<typeof VvButton>>()
 const expanded = ref(false)
@@ -36,9 +37,20 @@ const pages = computed(() => Array.from({ length: props.page.pageCount }, (_, in
     label: `${index + 1}/${props.page.pageCount}`,
     value: index + 1,
 })))
-const { zoom, maxZoom, change, fit, start, move, stop, keydown } = usePdfViewport(viewport, () => props.page.number)
+const anchor = computed(() => props.passage && passageAnchor(props.passage, props.query))
+const { zoom, maxZoom, change, fit, reveal, start, move, stop, keydown } = usePdfViewport(viewport, () => props.page.number, () => {
+    const box = anchor.value
+    const el = canvas.value
+    if (!box || !el) {
+        return undefined
+    }
+    return {
+        x: (box.x + box.width / 2) * el.clientWidth / props.page.width,
+        y: (box.y + box.height / 2) * el.clientHeight / props.page.height,
+    }
+})
 watch(expanded, fit)
-watch([() => props.page, canvas, boxes], ([page, el]) => {
+watch([() => props.page, canvas, boxes, () => props.passage], ([page, el, , passage]) => {
     if (!page.preview || !el) {
         return
     }
@@ -46,11 +58,27 @@ watch([() => props.page, canvas, boxes], ([page, el]) => {
     el.height = page.height
     const context = el.getContext('2d')!
     context.putImageData(new ImageData(page.preview, page.width, page.height), 0, 0)
+    if (passage) {
+        context.fillStyle = getComputedStyle(el).color
+        context.globalAlpha = 0.3
+        for (const box of passage.regions) {
+            context.fillRect(box.x, box.y, box.width, box.height)
+        }
+        context.globalAlpha = 1
+    }
     if (boxes.value) {
         context.strokeStyle = getComputedStyle(el).color
         context.lineWidth = Math.max(1, page.width / 750)
         for (const box of page.blocks) {
             context.strokeRect(box.x, box.y, box.width, box.height)
+        }
+    }
+}, { flush: 'post' })
+watch([() => props.passage, canvas], async ([passage, el]) => {
+    if (passage && el) {
+        await nextTick()
+        if (viewer.value && el === canvas.value && passage === props.passage) {
+            reveal(el, viewer.value)
         }
     }
 }, { flush: 'post' })
@@ -70,7 +98,7 @@ watch([() => props.page, canvas, boxes], ([page, el]) => {
             <div ref="target" class="h-full" />
         </VvDialog>
         <Teleport v-if="target" :to="target" :disabled="!expanded">
-            <div class="pdf-viewer flex flex-col min-w-0" :class="{ 'h-full': expanded }">
+            <div ref="viewer" class="pdf-viewer flex flex-col min-w-0" :class="{ 'h-full': expanded }">
                 <div class="pdf-toolbar flex flex-wrap items-center justify-between bg-surface-2">
                     <fieldset ref="navigation" class="pdf-controls flex items-center" aria-label="Page navigation">
                         <VvButton icon="chevron-left" title="Previous page" aria-label="Previous page" modifiers="action-quiet" :aria-disabled="busy || page.number === 1" @click="navigate(page.number - 1)" />
@@ -98,6 +126,11 @@ watch([() => props.page, canvas, boxes], ([page, el]) => {
                     </section>
                 </div>
                 <p id="pdf-controls-help" class="text-word-2 text-14 mt-sm">
+                    <template v-if="passage">
+                        <strong v-if="passage.coverage === 'none'">No reliable boxes for this passage.</strong>
+                        <strong v-else-if="passage.coverage === 'partial'">Only part of this passage could be highlighted.</strong>
+                        <strong v-else>Selected passage highlighted.</strong>
+                    </template>
                     Drag or scroll to pan. Focus the preview and use + or - to zoom, 0 to fit.
                 </p>
             </div>

@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import type { DocumentPage } from '~/documents'
-import { VvAlert, VvButton, VvSelect } from '@volverjs/ui-vue/components'
-import { computed, ref, shallowRef } from 'vue'
+import type { DocumentPage, DocumentPassage } from '~/documents'
+import { VvAlert, VvButton, VvInputText, VvSelect } from '@volverjs/ui-vue/components'
+import { computed, ref, shallowRef, watch } from 'vue'
 import PjFooter from '@/components/PjFooter.vue'
 import PjHeader from '@/components/PjHeader.vue'
 import PjPdfPreview from '@/components/PjPdfPreview.vue'
 import PjReviewedText from '@/components/PjReviewedText.vue'
+import { usePdfSearch } from '@/composables/usePdfSearch'
 import { useReviewedText } from '@/composables/useReviewedText'
-import { MAX_PDF_BYTES, pdfAsset } from '~/documents'
+import { DocumentError, MAX_PDF_BYTES, pdfAsset } from '~/documents'
 import { ocrAssets } from '~/index'
 import { useDocumentReader } from '~/vue'
 
@@ -15,13 +16,27 @@ const { read, isLoading, error, cancel, reset } = useDocumentReader()
 const file = shallowRef<File>()
 const input = ref<HTMLInputElement>()
 const current = shallowRef<DocumentPage>()
-const invalid = ref('')
+const message = ref('')
 const mode = ref<'never' | 'auto' | 'always'>('never')
 const language = ref<'it' | 'en'>('it')
 const sourceLabels = { native: 'PDF text', ocr: 'OCR', none: 'No text found' }
 const modes = [{ label: 'Text layer only', value: 'never' }, { label: 'OCR if no text', value: 'auto' }, { label: 'Always use OCR', value: 'always' }]
 const languages = [{ label: 'Italian', value: 'it' }, { label: 'English', value: 'en' }]
 const size = computed(() => (ocrAssets.core.bytes + ocrAssets[language.value].bytes) / 1e6)
+const settings = computed(() => ({ language: language.value, ocr: mode.value }))
+const rankings = [{ label: 'Keywords', value: 'keyword' }, { label: 'Hybrid', value: 'hybrid' }, { label: 'Semantic', value: 'semantic' }]
+const { query, ranking, status, selected, locate, search, cancelSearch, emptyMessage, searching, hits, searchError } = usePdfSearch(file, settings)
+const busy = computed(() => isLoading.value || searching.value)
+watch([settings, query, ranking], () => {
+    message.value = ''
+})
+const submit = async () => {
+    if (!busy.value) {
+        message.value = ''
+        await search()
+        message.value = searchError.value ?? ''
+    }
+}
 const { draft, clipboard, exportUrl, approve, copy, invalidate } = useReviewedText(computed(() => !!current.value && !isLoading.value))
 const drafts = new Map<number, string>()
 const clear = () => {
@@ -31,7 +46,7 @@ const clear = () => {
     file.value = undefined
     draft.value = ''
     invalidate()
-    invalid.value = ''
+    message.value = ''
 }
 const select = () => {
     const selected = input.value?.files?.[0]
@@ -40,19 +55,27 @@ const select = () => {
     }
     input.value.value = ''
     if (!selected.size || selected.size > MAX_PDF_BYTES) {
-        invalid.value = 'Choose a PDF up to 25 MiB.'
+        message.value = 'Choose a PDF up to 25 MiB.'
         return
     }
     clear()
     file.value = selected
 }
-const show = async (page: number) => {
-    if (!file.value || isLoading.value) {
+let lastSettings: typeof settings.value | undefined
+const show = async (page: number, hit?: DocumentPassage) => {
+    if (!file.value || busy.value) {
         return
     }
-    invalid.value = ''
-    const result = await read(file.value, { page, preview: true, language: language.value, ocr: mode.value })
+    message.value = ''
+    selected.value = undefined
+    if (hit && current.value?.number === page && lastSettings === settings.value && locate(hit, current.value)) {
+        return
+    }
+    const result = await read(file.value, { page, preview: true, ...settings.value })
     if (!result) {
+        if (error.value) {
+            message.value = error.value instanceof DocumentError ? error.value.message : 'Could not read this PDF page.'
+        }
         return
     }
     const previous = current.value
@@ -64,7 +87,11 @@ const show = async (page: number) => {
     }
     invalidate()
     current.value = result
+    lastSettings = settings.value
     draft.value = drafts.get(page) ?? result.text
+    if (hit && !locate(hit, result)) {
+        message.value = 'This reading does not match the selected passage. Clear and reopen the document.'
+    }
 }
 </script>
 
@@ -82,8 +109,8 @@ const show = async (page: number) => {
                 </template>
             </div>
             <div class="grid md:grid-cols-2 gap-md">
-                <VvSelect v-model="mode" name="pdf-mode" label="Reading mode" :options="modes" :disabled="isLoading" class="mb-0" />
-                <VvSelect v-if="mode !== 'never'" v-model="language" name="pdf-language" label="Printed language" :options="languages" :disabled="isLoading" class="mb-0" />
+                <VvSelect v-model="mode" name="pdf-mode" label="Reading mode" :options="modes" :disabled="busy" class="mb-0" />
+                <VvSelect v-if="mode !== 'never'" v-model="language" name="pdf-language" label="Printed language" :options="languages" :disabled="busy" class="mb-0" />
             </div>
             <p class="text-word-2 text-14">
                 Reading loads PDFium ({{ (pdfAsset.bytes / 1e6).toFixed(1) }} MB) from jsDelivr unless cached.
@@ -94,15 +121,42 @@ const show = async (page: number) => {
             </p>
             <div class="flex flex-wrap items-center gap-sm">
                 <VvButton v-if="isLoading" label="Cancel reading" modifiers="secondary" @click="cancel" />
-                <VvButton v-else :label="current ? 'Read again' : 'Read first page'" :disabled="!file" @click="show(current?.number ?? 1)" />
+                <VvButton v-else :label="current ? 'Read again' : 'Read first page'" :disabled="!file || searching" @click="show(current?.number ?? 1)" />
                 <output class="text-14">
                     <template v-if="isLoading">Reading page…</template>
                     <template v-else-if="current">Page {{ current.number }} of {{ current.pageCount }} · {{ sourceLabels[current.source] }}</template>
                 </output>
             </div>
-            <VvAlert v-if="invalid || error" modifiers="danger" :title="invalid || error?.message" />
+            <form v-if="file" class="pdf-search flex flex-col gap-sm" autocomplete="off" @submit.prevent="submit">
+                <div class="pdf-search-fields grid gap-sm items-end">
+                    <VvInputText v-model="query" class="pdf-query mb-0" name="pdf-query" type="search" label="Search all pages" :maxlength="384" :disabled="busy" />
+                    <VvSelect v-model="ranking" class="mb-0" name="pdf-ranking" label="Match by" :options="rankings" :disabled="busy" />
+                    <VvButton v-if="searching" type="button" label="Cancel search" modifiers="secondary" @click="cancelSearch" />
+                    <VvButton v-else type="submit" label="Search" icon="search" :disabled="busy || !query?.trim()" />
+                </div>
+                <p class="text-word-2 text-14">
+                    Searches the original reading, not your drafts. The first search reads every page.
+                    <template v-if="ranking !== 'keyword'">
+                        This mode loads multilingual MiniLM (about 135 MB) and WebAssembly on first use.
+                    </template>
+                </p>
+                <output class="text-14">
+                    <template v-if="searching">{{ status }}</template>
+                    <template v-else-if="hits?.length">Showing the top {{ hits.length }} {{ hits.length === 1 ? 'passage' : 'passages' }}. Select one to inspect the page.</template>
+                    <template v-else-if="hits">{{ emptyMessage() }}</template>
+                </output>
+                <ol v-if="hits?.length" class="pdf-hits flex flex-col gap-sm overflow-auto" aria-label="Matching passages">
+                    <li v-for="{ item } in hits" :key="item.id" class="flex flex-col items-start gap-xs">
+                        <VvButton type="button" :label="`Page ${item.page} · ${sourceLabels[item.source]} · ${item.start + 1} to ${item.end}`" :pressed="selected?.id === item.id" :disabled="busy" modifiers="action-quiet" @click="show(item.page, item)" />
+                        <p class="text-14" dir="auto">
+                            {{ item.text }}
+                        </p>
+                    </li>
+                </ol>
+            </form>
+            <VvAlert v-if="message" modifiers="danger" :title="message" />
             <div v-if="current" class="grid md:grid-cols-2 gap-lg">
-                <PjPdfPreview :page="current" :busy="isLoading" :error="error?.message" @navigate="show" @cancel="cancel" />
+                <PjPdfPreview :page="current" :busy :passage="selected" :query :error="message" @navigate="show" @cancel="searching ? cancelSearch() : cancel()" />
                 <div class="pdf-review flex flex-col gap-md min-w-0">
                     <p v-if="!current.text">
                         If this page contains printed text, choose Always use OCR and read again.
@@ -125,8 +179,45 @@ const show = async (page: number) => {
 </template>
 
 <style scoped>
-.pdf-name {
+.pdf-name,
+.pdf-hits {
     overflow-wrap: anywhere;
+}
+
+.pdf-search {
+    container-type: inline-size;
+}
+
+.pdf-search-fields {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.pdf-search-fields > button {
+    min-height: 44px;
+}
+
+@container (20rem <= width < 36rem) {
+    .pdf-search-fields {
+        grid-template-columns: minmax(9rem, 1fr) auto;
+    }
+
+    .pdf-query {
+        grid-column: 1 / -1;
+    }
+}
+
+@container (width >= 36rem) {
+    .pdf-search-fields {
+        grid-template-columns: minmax(0, 1fr) 10rem auto;
+    }
+}
+
+.pdf-hits {
+    max-height: 16rem;
+}
+
+.pdf-hits :deep(button) {
+    min-height: 44px;
 }
 
 .pdf-review {

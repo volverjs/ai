@@ -119,6 +119,17 @@ const abortable = async <T>(pending: Promise<T>, signal: AbortSignal) => {
     }
 }
 
+/** Build a reusable keyword-only search without creating an embedding model. */
+export const createKeywordSearch = <T extends object>(items: readonly T[], selection: Selection<T>) => {
+    const rows = project(items, selection)
+    const keywords = new KeywordIndex(rows)
+    return (query: string, options: Pick<SearchOptions, 'topK' | 'minScore' | 'queryNormalization'> = {}) => {
+        const { topK, minScore, queryNormalization } = validateRanking(options)
+        const scores = keywords.scores(normalizeQuery(query, queryNormalization))
+        return topMatches(rows, scores.entries(), topK, minScore)
+    }
+}
+
 /** An in-memory vector and keyword index. Its embedding source is borrowed, not owned. */
 export class SemanticSearch<T extends object> {
     private entries: Entry<T>[] = []

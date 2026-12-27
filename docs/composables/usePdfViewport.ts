@@ -1,9 +1,31 @@
 import type { Ref } from 'vue'
+import type { DocumentPassage } from '../../src/documents'
 import { nextTick, onScopeDispose, ref, watch } from 'vue'
+import { passageWords } from '../../src/documents/passages'
 
 const steps = [100, 125, 150, 200, 250, 300, 400]
 
-export const usePdfViewport = (viewport: Ref<HTMLElement | undefined>, page: () => number) => {
+const anchorTerm = (word: string) => {
+    let end = word.length
+    while (end > 0 && '.,:;!?'.includes(word[end - 1])) {
+        end--
+    }
+    return word.slice(0, end).toLowerCase()
+}
+
+export const passageAnchor = ({ text, coverage, regions }: Pick<DocumentPassage, 'text' | 'coverage' | 'regions'>, query = '') => {
+    const term = anchorTerm(query.trim())
+    // Only complete coverage guarantees one box per whitespace-delimited word.
+    if (coverage === 'full' && term) {
+        const index = passageWords(text).findIndex(word => anchorTerm(word.text) === term)
+        if (index >= 0) {
+            return regions[index]
+        }
+    }
+    return regions[0]
+}
+
+export const usePdfViewport = (viewport: Ref<HTMLElement | undefined>, page: () => number, anchor?: () => { x: number, y: number } | undefined) => {
     const zoom = ref(100)
     let drag: { id: number, x: number, y: number, target: HTMLElement } | undefined
     const stop = (event?: PointerEvent) => {
@@ -38,9 +60,26 @@ export const usePdfViewport = (viewport: Ref<HTMLElement | undefined>, page: () 
         stop()
         viewport.value?.scrollTo(0, 0)
     }
+    const centerPassage = () => {
+        const view = viewport.value
+        const point = anchor?.()
+        if (!view || !point) {
+            return false
+        }
+        view.scrollTo(point.x - view.clientWidth / 2, point.y - view.clientHeight / 2)
+        return true
+    }
+    const reveal = (canvas: HTMLCanvasElement, viewer: HTMLElement) => {
+        canvas.focus({ preventScroll: true })
+        viewer.scrollIntoView({ block: 'start', inline: 'nearest' })
+        // On short screens the toolbar and preview may not fit together.
+        viewport.value?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        centerPassage()
+    }
     const fit = () => {
         zoom.value = 100
         origin()
+        void nextTick(centerPassage)
     }
     const change = async (direction: 1 | -1, point?: MouseEvent) => {
         const view = viewport.value
@@ -58,6 +97,9 @@ export const usePdfViewport = (viewport: Ref<HTMLElement | undefined>, page: () 
         zoom.value = next
         await nextTick()
         if (width && zoom.value === next && viewport.value === view) {
+            if (!point && centerPassage()) {
+                return
+            }
             // A vertical scrollbar can change the width available to the scaled canvas.
             const ratio = view.scrollWidth / width
             view.scrollTo(left * ratio - x, top * ratio - y)
@@ -88,5 +130,5 @@ export const usePdfViewport = (viewport: Ref<HTMLElement | undefined>, page: () 
         stop()
         window.removeEventListener('blur', release)
     })
-    return { zoom, maxZoom: steps.at(-1)!, change, fit, start, move, stop, keydown }
+    return { zoom, maxZoom: steps.at(-1)!, change, fit, reveal, start, move, stop, keydown }
 }
