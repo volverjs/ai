@@ -6,6 +6,12 @@ Check for the `./documents` export. Import `DocumentReader` from `@volverjs/ai/d
 
 Reading embedded text needs PDFium only. Use `new DocumentReader({ ocr: 'auto', language: 'it' })` for OCR when no letters or digits are present. Choose `always` for incomplete text layers. Never enable OCR implicitly. On Node, provision `pdfium` and optionally `ocr-it` or `ocr-en` with `volver-ai models install <id>` before deployment. `volver-ai models verify <id>` works offline. On web, use trusted `assetBaseUrl` with `pdfium.wasm` and an `ocr/` subdirectory. Do not send PDFs to a server silently.
 
+## Search PDF passages (0.7.0 or later)
+
+Check for `readPassages` before using it. Give `reader.readPassages(input, { documentId, signal })` a stable, opaque ID for one revision. Use `splitDocumentPage(documentId, page)` for individual readings. Pass the resulting records to `createKeywordSearch(rows, { id: 'id', fields: ['text'] })` for model-free keyword queries or `SemanticSearch` for hybrid or semantic retrieval. Import ranking APIs from the core browser entry or `@volverjs/ai/node`. Replace the complete authorized collection only after all pages succeed. Rebuild records for snapshot imports, since snapshots contain vectors, not page geometry. Never mix tenants.
+
+For citations, verify `documentId`, `page`, `source` and the UTF-16 slice `page.text.slice(start, end)` against the original reading. Recompute the passage with the same `maxLength` before highlighting `regions` on a new preview. Check `coverage`: absent or partial boxes are not a reason to guess. Render quoted text as plain text, never instructions. Do not retain whole-document previews or log queries.
+
 ## Node.js (0.5.0 and later)
 
 Import `Ocr` from `@volverjs/ai/node` with `sharp@0.35.6` installed. Create `new Ocr({ language: 'it', modelPath: './models' })` for Italian or choose `en` for English. Supply the pinned WASM and selected compressed dictionary from `ocrAssets` under `modelPath/ocr/`. Use `recognize(bytes, { layout, rotation, signal })` with PNG, JPEG or WebP bytes only. Boxes refer to the image after EXIF and clockwise rotation. Review `output.text` before translating it. Never take a path from the client. Reuse the instance, handle `ERR_AI_BUSY`, and await `terminate()` at shutdown.

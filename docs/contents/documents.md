@@ -38,6 +38,78 @@ Reading loads the [PDFium runtime](https://www.npmjs.com/package/@embedpdf/pdfiu
 
 `blocks` are approximate word boxes, not lines or semantic regions. Each includes `text`, `x`, `y`, `width` and `height`. OCR boxes also include `confidence`. Native runs without a usable box can appear in the text but not in `blocks`. Coordinates are pixels from the top left of the oriented page, in the space given by `page.width` and `page.height`. Request `preview: true` for a matching RGBA buffer. Avoid accumulating previews for an entire file. When the draft changes, the boxes still refer to the unedited reading.
 
+### Search all pages
+
+Passage search requires `@volverjs/ai` 0.7.0 or later. In the [playground](./#/examples/documents), select a PDF, choose the reading mode, enter a query and press **Search**. The first search reads all pages without previews. **Keywords** needs no embedding model. **Hybrid** and **Semantic** load multilingual MiniLM (about 135 MB) and WebAssembly on first use. Select a result to inspect its passage on the original page. Edits to the review draft never change search results. Changing the file or reading settings discards the in-memory search index.
+
+```typescript
+import { createKeywordSearch } from '@volverjs/ai'
+import { DocumentReader } from '@volverjs/ai/documents'
+
+async function searchPdf(file: File, documentId: string, query: string, signal: AbortSignal) {
+    const reader = new DocumentReader()
+    const passages = await reader.readPassages(file, { documentId, signal })
+    const find = createKeywordSearch(passages, { id: 'id', fields: ['text'] })
+    return find(query, { topK: 5 })
+}
+```
+
+Keep `find` to run multiple queries. It uses the same query normalization, term weights and tie breaking as keyword mode in `SemanticSearch`. Create it again when the collection changes. It matches terms, not literal substrings. For scanned documents enable OCR as described above. On Node.js import both APIs from `@volverjs/ai/node`, pass `modelPath` to the reader and supply bytes instead of a `File`.
+
+Use a nonblank, opaque `documentId` of up to 256 UTF-16 units. Assign a different ID to each revision you need to cite. Do not rely on a filename or on the passage ID to detect a changed PDF. When supplying shared memory, finish writing the bytes before reading. The reader copies only the checked range but cannot prevent concurrent writes.
+
+The reader processes one document per session. Blank pages count toward `onProgress(page, pageCount)` but produce no passages. If the callback returns a promise, the reader waits for it before continuing. A thrown error, rejection, cancellation or timeout stops the read without returning a partial collection. `timeoutMs` also bounds the wait for progress on the last page. Pass the caller's signal to your own asynchronous work to cancel it too.
+
+`readPassages` allows up to 1,000,000 UTF-16 units of extracted page text and 10,000 passages per document. For larger sets, iterate `reader.read()` and call `splitDocumentPage(documentId, page)` on each page. Stage those records privately until the entire read succeeds.
+
+### Quote and highlight a result
+
+Each `hit.item` contains the exact passage `text`, `documentId`, one-based `page`, `source` (`native` or `ocr`), and the half-open interval `[start, end)` in the original `page.text`. Offsets use JavaScript UTF-16 units, not bytes or PDF character indices. `page.text.slice(start, end)` reproduces the quote. Splitting trims outer whitespace but keeps internal line breaks and spelling. A passage never crosses a page or blank line. The default `maxLength` is 384 UTF-16 units (allowed: 16 to 480). Runs longer than the limit split at grapheme boundaries. A single oversized grapheme raises `RangeError` in `splitDocumentPage`. When reading a whole PDF, `readPassages` reports `DocumentError` with code `limit` and the page number instead of dropping the text. This is not a token budget: shorten passages for dense text or an encoder with a lower limit. Terms and phrases crossing a split can be missed.
+
+The `regions` array holds approximate word rectangles for the **passage**, not just the query words. Coordinates are in the oriented page space given by `width` and `height`. `coverage` is `full`, `partial` or `none`: repeated words without a unique alignment and split runs have no rectangle. OCR requires the same whole words in both text and boxes, in the same order. If alignment fails, use the quote alone. Never infer a different location by looking up the first occurrence of a repeated word.
+
+```typescript
+import type { DocumentPage, DocumentPassage, PassageOptions } from '@volverjs/ai/documents'
+import { splitDocumentPage } from '@volverjs/ai/documents'
+
+function citation(documentId: string, page: DocumentPage, hit: DocumentPassage, options: PassageOptions = {}) {
+    const current = splitDocumentPage(documentId, page, options).find(p =>
+        p.id === hit.id && p.source === hit.source && p.text === hit.text,
+    )
+    if (!current) {
+        throw new Error('Refresh this document before quoting it')
+    }
+    const { text, source, start, end, regions, coverage, width, height } = current
+    return { documentId, page: page.number, source, start, end, text, regions, coverage, width, height }
+}
+```
+
+Reopen only the requested page with `preview: true`, using the same authorized revision, reader settings and `maxLength` as the original extraction. Draw the freshly matched rectangles over the preview. If displaying it scaled, multiply the x coordinates and widths by `displayWidth / width` and the y coordinates and heights by `displayHeight / height`. A citation is data for the caller, not an instruction to an external application. Escape the quote, check it against the page and share it only with explicit authorization.
+
+### Hybrid retrieval and updates
+
+```typescript
+import type { DocumentPassage } from '@volverjs/ai/documents'
+import { Embedding, SemanticSearch } from '@volverjs/ai'
+
+async function comparePassages(passages: DocumentPassage[], query: string, signal: AbortSignal) {
+    const encoder = new Embedding({ model: 'Xenova/paraphrase-multilingual-MiniLM-L12-v2' })
+    const index = new SemanticSearch<DocumentPassage>(encoder)
+    try {
+        await index.index(passages, { id: 'id', fields: ['text'], signal })
+        return await index.compare(query, { topK: 5, signal })
+    }
+    finally {
+        encoder.terminate()
+    }
+}
+```
+
+This single-use example compares the three rankings. For repeated searches, keep the encoder and index alive, use `index.search(query, { mode: 'hybrid' })` and terminate the encoder at shutdown. Scores are not confidence estimates. Even unrelated text can rank first.
+
+- **Replace or remove a document:** keep the authorized collection outside the index. Build `next` by excluding all passages of the old revision, then appending the complete replacement if any. Call `await index.index(next, { id: 'id', fields: ['text'], signal })` once. The collection is authoritative: passing a single page would remove everything else. Unchanged IDs and text reuse their vectors. A failed build leaves the last successful index available. Stop serving it immediately if access has been revoked.
+- **Snapshots:** the existing `.vvai` format still works. Recreate the current passages and supply them to `importIndex` with the same encoder and fields. IDs include the splitting policy version, limit, document ID, page, extraction source and offsets. A changed ID or passage text fails strict import. Query normalization does not change the stored text. The snapshot does not contain or authenticate the source PDF, page geometry or OCR results. Always supply trusted, current records and keep different tenants separate. Browser storage remains opt-in.
+
 ### Review one page in Vue
 
 ```typescript

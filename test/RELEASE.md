@@ -1,5 +1,23 @@
 # Release checks
 
+## 0.7.0: Document search
+
+### Passage checks
+
+Run `pnpm exec vitest run test/documentReader.test.ts test/documentSearch.test.ts test/pdfSearch.test.ts test/pdfViewport.test.ts`. After `pnpm build`, run `pnpm test:package` to check a synthetic three-page PDF with a rotated page and a blank page. With both pinned MiniLM models available, run `pnpm test:node-search /absolute/path/to/models` to compare keyword, semantic and hybrid top-1 retrieval. The fixture labels eight English queries against eight passages on four synthetic pages. On macOS ARM64, Node 24.15.0, both encoders ranked the expected passage first on eight queries in semantic and hybrid mode. The shared keyword ranker did so on five. This is a smoke test with hand-picked prompts, not an independent accuracy estimate.
+
+On 2026-12-26, a four-page synthetic PDF with embedded text, an image-only page, a rotated page and a blank page produced identical passages and boxes on Node and with the web worker running through a Node adapter. Verify each quote against the exact page slice and each available box against visible ink. Verify stale highlights disappear on a new query or reading mode. On a real browser, check cancellation during OCR and model loading, selection at each zoom level, full screen and keyboard focus. Do not include private documents or queries in logs or fixtures.
+
+### PDF navigation experiment
+
+On the same Node setup, the parser child rendered alternating native pages 1 and 3 of a 16,470-byte synthetic PDF, with preview enabled and OCR off. Each run discarded the first timing and kept 12 more. Times included startup where applicable, the IPC round trip and a preview digest, not process shutdown. Opening a new child for each request took 82.3 ms median, versus 5.4 ms reusing an open parser. Maximum sampled child RSS after replies was 91.3 MiB and 133.8 MiB respectively. Preview digests matched. This is an internal protocol experiment, not a public random-access API or a browser memory bound. Search uses one sequential session without previews. Keep closing it on completion, cancellation or idle timeout and reopen only the selected preview until browser memory and lifecycle tests justify a longer-lived session.
+
+### Browser passage checks
+
+On 2026-12-27 the development playground was checked in desktop Chrome 158 and on a physical Galaxy S10 (Android 12, Chrome 159). Use synthetic PDFs with a bottom-of-page identifier, an image-only page, a rotated page and a blank page. Verify focus, scrolling to a citation and zoom from 100% to 400%. A malformed PDF should show one document error. Cancel OCR on a 100-page document and retry in text-only mode. Check that the last page is searchable. Cancel model loading and retry with keywords without returning stale results.
+
+The phone run supplied synthetic `File` objects and verified model assets over USB, not the Android file picker or a mobile network. On a six-page manual, the first hybrid query including model initialization and indexing 24 passages took 27.7 s. A subsequent semantic query took 148 ms. Renderer RSS peaked at 1,200 MiB during model loading and fell to about 235 MiB ten seconds after clearing the document. These are individual observations, not estimates of model-only memory or download time. Keep keyword search available without an encoder.
+
 ## 0.6.3: Guided masks
 
 ### Guide mask checks

@@ -166,3 +166,15 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - Node.js background removal and image OCR now copy only the admitted bytes if a shared input buffer grows while a request is being submitted.
+
+## 0.7.0 - 2026-12-27
+
+### Added
+
+- Search PDF passages in browsers and Node.js. Each result can cite its document revision, page, original text range and available word boxes, including on OCR pages.
+- Search records by keyword without loading an embedding model. Use the same records for semantic and hybrid search.
+- Search the full PDF in the document playground and select a result to highlight its passage on the page.
+
+### Fixed
+
+- PDF readers now copy only the checked byte range when a shared input buffer grows during a read.
