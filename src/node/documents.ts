@@ -2,9 +2,10 @@ import type { ReaderOptions } from '../documents/stream.js'
 import { fork } from 'node:child_process'
 import { join, resolve } from 'node:path'
 import { isUint8Array } from 'node:util/types'
-import { DocumentError, MAX_PDF_BYTES, PageReader } from '../documents/stream.js'
+import { copyPdf, DocumentError, PageReader } from '../documents/stream.js'
 
 export { pdfAsset } from '../documents/asset.js'
+export { type DocumentPassage, type PassageOptions, type PassageRequest, splitDocumentPage } from '../documents/passages.js'
 export { type DocumentBlock, DocumentError, type DocumentPage, type DocumentRequest, MAX_PDF_BYTES, MAX_PDF_PAGES } from '../documents/stream.js'
 export type DocumentReaderOptions = ReaderOptions & { modelPath?: string }
 
@@ -38,9 +39,9 @@ export class DocumentReader extends PageReader<Uint8Array> {
     }
 
     protected snapshot(input: Uint8Array) {
-        if (!isUint8Array(input) || input.byteLength > MAX_PDF_BYTES) {
+        if (!isUint8Array(input)) {
             throw new DocumentError('input')
         }
-        return new Uint8Array(input)
+        return copyPdf(input)
     }
 }

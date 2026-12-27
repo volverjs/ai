@@ -62,9 +62,14 @@ assert(statSync(join(deps, '@volverjs/ai/dist/node/pdf.js')).size < 1000000, 'PD
 run(process.execPath, [pdfTest, resolve('node_modules/@embedpdf/pdfium/dist/pdfium.wasm')])
 const entry = join(app, 'check.ts')
 const check = () => run('tsc', ['--ignoreConfig', '--strict', '--module', 'esnext', '--moduleResolution', 'bundler', '--target', 'es2022', '--noEmit', entry])
-const core = `import { DocumentReader, type DocumentPage } from '@volverjs/ai/documents'
+const core = `import { DocumentReader, type DocumentPage, type DocumentPassage, splitDocumentPage } from '@volverjs/ai/documents'
+import { createKeywordSearch } from '@volverjs/ai'
 const pdf = new DocumentReader({ ocr: 'auto', language: 'en', assetBaseUrl: '/models' })
 const pages: AsyncIterable<DocumentPage> = pdf.read(new Blob(), { preview: true })
+const passages: DocumentPassage[] = await pdf.readPassages(new Blob(), { documentId: 'report', maxLength: 300 })
+for await (const page of pages) splitDocumentPage('report', page)
+const find = createKeywordSearch(passages, { id: 'id', fields: ['text'] })
+const citation: number = find('tax')[0].item.start
 // @ts-expect-error PDF inputs are local, not URLs.
 pdf.read('https://example.org/doc.pdf')
 import { Embedding, LanguageDetector, SemanticSearch, Transcription, Translator, RemoveBackground, formatTranscript, getLanguageDetectionCapabilities, getTranslationCapabilities, models, startMicrophone } from '@volverjs/ai'
@@ -206,9 +211,15 @@ const imageLimit: ImageErrorCode = 'ERR_AI_IMAGE_LIMIT'
 const busy: ImageErrorCode = 'ERR_AI_BUSY'
 import { createGlossary, LanguageDetector, resolveSourceLanguage, Translator, type LanguagePrediction, type NodeTranslationModel, type TranslationResult } from '@volverjs/ai/node'
 import { Ocr, type OcrResult, Transcription, type Transcript, formatTranscript, transcriptionLanguages } from '@volverjs/ai/node'
-import { DocumentReader, type DocumentPage } from '@volverjs/ai/node'
+import { createKeywordSearch, DocumentReader, type DocumentPage, type DocumentPassage, splitDocumentPage } from '@volverjs/ai/node'
 const documents = new DocumentReader({ modelPath: './models', ocr: 'auto', language: 'it' })
+const passages: DocumentPassage[] = await documents.readPassages(Buffer.alloc(10), { documentId: 'v1', signal: AbortSignal.timeout(2000) })
+const hits = createKeywordSearch(passages, { id: 'id', fields: ['text'] })('tax')
+const citedText: string = hits[0].item.text
+// @ts-expect-error A document revision is required.
+await documents.readPassages(Buffer.alloc(10), {})
 const pages: AsyncIterable<DocumentPage> = documents.read(Buffer.alloc(10), { preview: true })
+for await (const page of pages) splitDocumentPage('report', page)
 // @ts-expect-error Never open a client-supplied path.
 documents.read('user.pdf')
 const ocr = new Ocr({ language: 'it', modelPath: './models' })

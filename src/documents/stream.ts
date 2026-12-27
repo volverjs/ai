@@ -1,4 +1,7 @@
 import type { OcrLanguage } from '../types/ocr.js'
+import type { DocumentPassage, PassageRequest } from './passages.js'
+import { waitForMedia } from '../media.js'
+import { passageLength, splitDocumentPage } from './passages.js'
 
 export const MAX_PDF_BYTES = 25 * 1024 * 1024
 export const MAX_PDF_PAGES = 100
@@ -44,6 +47,27 @@ export class DocumentError extends Error {
     constructor(readonly code: keyof typeof messages, readonly page?: number) {
         super(messages[code])
         this.name = 'DocumentError'
+    }
+}
+
+export const copyPdf = (input: Uint8Array) => {
+    const size = input.byteLength
+    if (!size || size > MAX_PDF_BYTES) {
+        throw new DocumentError('input')
+    }
+    // Freeze the checked range even when the caller uses a growing shared buffer.
+    return new Uint8Array(input.subarray(0, size))
+}
+
+const waitForProgress = async (pending: Promise<void>, signal: AbortSignal, timeoutMs: number) => {
+    // The parser closes before the last page is delivered, so its timer cannot bound this wait.
+    const deadline = new AbortController()
+    const timer = setTimeout(() => deadline.abort(new DocumentError('timeout')), timeoutMs)
+    try {
+        await waitForMedia(Promise.resolve(pending), AbortSignal.any([signal, deadline.signal]))
+    }
+    finally {
+        clearTimeout(timer)
     }
 }
 
@@ -204,6 +228,41 @@ export abstract class PageReader<Input> {
                 release()
             }
         }
+    }
+
+    /** Collect a complete reading before replacing any search records. Use read() for larger collections. */
+    async readPassages(input: Input, { documentId, maxLength, signal, onProgress }: PassageRequest) {
+        const active = signal ? AbortSignal.any([this.#life.signal, signal]) : this.#life.signal
+        active.throwIfAborted()
+        const limit = passageLength(documentId, maxLength)
+        const passages: DocumentPassage[] = []
+        let length = 0
+        for await (const page of this.read(input, { signal })) {
+            length += page.text.length
+            if (length > 1_000_000) {
+                throw new DocumentError('limit', page.number)
+            }
+            let parts: DocumentPassage[]
+            try {
+                parts = splitDocumentPage(documentId, page, { maxLength: limit })
+            }
+            catch (error) {
+                if (error instanceof RangeError) {
+                    throw new DocumentError('limit', page.number)
+                }
+                throw error
+            }
+            if (passages.length + parts.length > 10_000) {
+                throw new DocumentError('limit', page.number)
+            }
+            passages.push(...parts)
+            const pending = onProgress?.(page.number, page.pageCount)
+            if (pending) {
+                await waitForProgress(pending, active, this.#options.timeoutMs!)
+            }
+        }
+        active.throwIfAborted()
+        return passages
     }
 
     async terminate() {
