@@ -44,6 +44,16 @@ it('recognizes blank lines without turning one CRLF into a paragraph boundary', 
     }
 })
 
+it('keeps UTF-16 offsets and word boxes aligned across next-line and JavaScript whitespace', () => {
+    const input = page('💡 Code AX-204. End')
+    input.text = '\uFEFF💡\u0085Code\u00A0AX-204.\u0085\u0085End'
+    const [first, second] = splitDocumentPage('manual', input)
+    expect(first).toMatchObject({ start: 1, end: 16, text: '💡\u0085Code\u00A0AX-204.', coverage: 'full' })
+    expect(first.regions.map(r => r.x)).toEqual([0, 10, 20])
+    expect(second).toMatchObject({ start: 18, end: 21, text: 'End', coverage: 'full' })
+    expect(second.regions.map(r => r.x)).toEqual([30])
+})
+
 it('never assigns the wrong occurrence when geometry is missing or ambiguous', () => {
     const input = page('due due total due')
     input.blocks.shift()

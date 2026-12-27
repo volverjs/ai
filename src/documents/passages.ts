@@ -60,9 +60,11 @@ const align = (words: Word[], blocks: DocumentBlock[]) => {
     }
 }
 
+// JavaScript whitespace excludes U+0085. Substitute one code unit only when locating words.
+export const passageWords = (text: string): Word[] => Array.from(text.replaceAll('\u0085', ' ').matchAll(/\S+/gu), match => ({ text: match[0], start: match.index }))
+
 function* boundedWords(page: DocumentPage, limit: number): Generator<Word> {
-    // JavaScript whitespace excludes the Unicode next-line character (U+0085).
-    const words: Word[] = Array.from(page.text.matchAll(/[^\s\u0085]+/gu), match => ({ text: match[0], start: match.index }))
+    const words = passageWords(page.text)
     // OCR text and boxes come from separate outputs: a missing token may be a word fragment.
     if (page.source === 'native' || words.length === page.blocks.length) {
         align(words, page.blocks)
@@ -103,6 +105,7 @@ export const splitDocumentPage = (documentId: string, page: DocumentPage, { maxL
     let count = 0
     let regions: DocumentPassage['regions'] = []
     const flush = () => {
+        const incompleteCoverage = regions.length ? 'partial' : 'none'
         passages.push({
             id: JSON.stringify(['passage-v1', limit, documentId, number, source, start, end]),
             documentId,
@@ -114,7 +117,7 @@ export const splitDocumentPage = (documentId: string, page: DocumentPage, { maxL
             width,
             height,
             regions,
-            coverage: regions.length === count ? 'full' : regions.length ? 'partial' : 'none',
+            coverage: regions.length === count ? 'full' : incompleteCoverage,
         })
         count = 0
         regions = []

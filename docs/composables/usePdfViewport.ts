@@ -1,14 +1,23 @@
 import type { Ref } from 'vue'
 import type { DocumentPassage } from '../../src/documents'
 import { nextTick, onScopeDispose, ref, watch } from 'vue'
+import { passageWords } from '../../src/documents/passages'
 
 const steps = [100, 125, 150, 200, 250, 300, 400]
 
+const anchorTerm = (word: string) => {
+    let end = word.length
+    while (end > 0 && '.,:;!?'.includes(word[end - 1])) {
+        end--
+    }
+    return word.slice(0, end).toLowerCase()
+}
+
 export const passageAnchor = ({ text, coverage, regions }: Pick<DocumentPassage, 'text' | 'coverage' | 'regions'>, query = '') => {
+    const term = anchorTerm(query.trim())
     // Only complete coverage guarantees one box per whitespace-delimited word.
-    if (coverage === 'full' && query.trim()) {
-        const term = query.trim().toLowerCase()
-        const index = text.split(/[\s\u0085]+/u).findIndex(word => word.toLowerCase().replace(/[.,:;!?]+$/u, '') === term)
+    if (coverage === 'full' && term) {
+        const index = passageWords(text).findIndex(word => anchorTerm(word.text) === term)
         if (index >= 0) {
             return regions[index]
         }

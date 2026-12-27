@@ -36,7 +36,13 @@ it('targets the literal word only for complete coverage and otherwise uses a ver
     const code = { x: 80, y: 120, width: 40, height: 20 }
     const hit = { text: 'Code AX-204.', coverage: 'full' as const, regions: [first, code] }
     expect(passageAnchor(hit, 'ax-204')).toBe(code)
+    expect(passageAnchor(hit, 'AX-204.')).toBe(code)
+    expect(passageAnchor({ ...hit, text: 'Code AX-204' }, ' ax-204!? ')).toBe(code)
+    expect(passageAnchor(hit, 'AX204')).toBe(first)
+    expect(passageAnchor({ ...hit, text: 'Code ...' }, '...')).toBe(first)
     expect(passageAnchor({ ...hit, text: 'Code\u0085AX-204.' }, 'ax-204')).toBe(code)
+    expect(passageAnchor({ ...hit, text: 'Code\uFEFFAX-204.,:;!?' }, 'ax-204')).toBe(code)
+    expect(passageAnchor({ ...hit, text: `Code AX-204${'.'.repeat(360)}x` }, 'ax-204')).toBe(first)
     expect(passageAnchor(hit, 'what is the code?')).toBe(first)
     expect(passageAnchor({ ...hit, coverage: 'partial' }, 'ax-204')).toBe(first)
     expect(passageAnchor({ ...hit, coverage: 'none', regions: [] }, 'code')).toBeUndefined()
