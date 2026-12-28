@@ -110,6 +110,72 @@ This single-use example compares the three rankings. For repeated searches, keep
 - **Replace or remove a document:** keep the authorized collection outside the index. Build `next` by excluding all passages of the old revision, then appending the complete replacement if any. Call `await index.index(next, { id: 'id', fields: ['text'], signal })` once. The collection is authoritative: passing a single page would remove everything else. Unchanged IDs and text reuse their vectors. A failed build leaves the last successful index available. Stop serving it immediately if access has been revoked.
 - **Snapshots:** the existing `.vvai` format still works. Recreate the current passages and supply them to `importIndex` with the same encoder and fields. IDs include the splitting policy version, limit, document ID, page, extraction source and offsets. A changed ID or passage text fails strict import. Query normalization does not change the stored text. The snapshot does not contain or authenticate the source PDF, page geometry or OCR results. Always supply trusted, current records and keep different tenants separate. Browser storage remains opt-in.
 
+### Extract structured fields
+
+Structured extraction requires `@volverjs/ai` 0.8.0 or later. It uses local rules, not a language model. Prefer the PDF text when it is complete. For scanned PDFs choose OCR explicitly and check the original, especially currency symbols and email addresses. In the [document playground](./#/examples/documents), read a page and select **Extract fields** below its preview. **Show on page** highlights the available words. A box can also contain punctuation or a label. If no box is reliable, check the text against the page manually.
+
+```typescript
+import type { FieldRequest } from '@volverjs/ai/documents'
+import { DocumentReader } from '@volverjs/ai/documents'
+
+async function collect(file: File, documentId: string, signal: AbortSignal) {
+    const reader = new DocumentReader()
+    const request: FieldRequest = {
+        documentId,
+        signal,
+        kinds: ['date', 'amount', 'identifier'],
+        identifierLabels: ['Invoice', 'Fattura', 'Lot'],
+    }
+    return reader.readFields(file, request)
+}
+```
+
+On Node.js import the same APIs from `@volverjs/ai/node`. Set `modelPath` to a trusted directory and pass PDF bytes, never a path. `readFields()` reads one page at a time without previews. It supports the same `signal` and `onProgress` behavior as `readPassages()` and returns the complete collection or rejects. It never writes an index. The limits are 200,000 UTF-16 units and 1,000 candidate matches per page, 1,000,000 units and 10,000 returned fields per PDF. The page match limit applies before filtering. The reader reports a limit error with the page number. For incremental work use `extractDocumentFields(documentId, page, options)` inside the reader loop. Stage records until reading succeeds.
+
+Use a new opaque `documentId` for each revision. Offsets refer to the unedited `page.text`: `page.text.slice(field.start, field.end) === field.text`. Identical values at different locations are separate candidates. `page` is one-based, `source` is `native` or `ocr`, and `regions` use the oriented page's `width` and `height`. Check `coverage` (`full`, `partial` or `none`) before drawing. Fields do not contain previews. No rule joins values across pages or assigns a business role such as due date or invoice total.
+
+### Choose extraction rules
+
+Omit `kinds` to inspect all five categories. Format checks are deliberately limited. A match can be missing, invalid or ambiguous. An OCR error can still pass a syntax or checksum check.
+
+| Kind | What is recognized | Interpretation |
+| --- | --- | --- |
+| `date` | `YYYY-MM-DD` or day/month and month/day with a repeated slash, dot or hyphen | Calendar checks include leap years. `03/04/2026` stays ambiguous without `dateOrder: 'DMY'` or `'MDY'`. Two-digit years are not expanded. |
+| `amount` | Uppercase EUR, USD or GBP, or the euro, pound and dollar symbols, before or after a number | Decimal strings preserve cents and avoid floating-point rounding. `€ 1.234,50` becomes `EUR 1234.50`. A single three-digit group such as `1,234` needs a known `decimalSeparator`. Spaces inside a number can separate table columns. Such numbers, detached signs, a bare dollar sign and recognized scale words such as `million` remain ambiguous. No scale multiplier is applied. |
+| `email` | Common ASCII addresses | The domain is lowercased. The local part retains its spelling. No mailbox lookup is performed. |
+| `phone` | A leading `+` and 7 to 15 digits, with common separators | A valid format does not confirm the subscriber or country. Optional trunk prefixes such as `(0)` and detected extensions need review. |
+| `identifier` | Codes containing a digit after a literal label, or a labelled ISBN-13 | Ordinary codes receive syntax checks only. ISBN-13 checks the prefix and check digit. This cannot prove the number belongs to the document. |
+
+Use `decimalSeparator: ','` or `'.'` only when you know the convention. The default identifier labels are `ID`, `Ref`, `Rif`, `Invoice`, `Fattura`, `Order`, `Ordine`, `Protocollo` and `SKU`. `identifierLabels` replaces that set with up to 32 literal labels of at most 32 characters, starting with a letter and containing letters, digits, underscores or hyphens. No patterns are executed. `[]` disables generic labels. `ISBN` and `ISBN-13` are reserved for the dedicated checksum rule even if included in the label list. Overlapping matches stay ambiguous even when `kinds` hides a competing interpretation.
+
+These rules prefer a missing or ambiguous candidate to a truncated value. They skip unsupported continuations such as `ID: X15+B` and do not treat an address inside `https://` URL credentials as a contact. For `Invoice no.0045` and `Fattura n.0045`, the identifier is `0045`, not the number marker. Prefixes in `SKU: N.123` are preserved.
+
+A phone extension such as `#12`, `;ext=003` or `(ext. 12)` is included in the original span but is not normalized. Possible continuations across lines, a leading hyphen in an email address and a shared scale in a range such as `USD 1.5 to 2 million` require clarification. The extractor does not join broken contacts or guess a multiplier. Check the original page: the rules cannot infer every table boundary or distinguish every OCR error.
+
+### Review and export
+
+`validation` is `valid`, `invalid` or `ambiguous`. Inspect `check` (`calendar`, `currency`, `syntax`, `isbn13` or `overlap`) and the original text before using `normalized`. A missing normalized value must not be inferred. Approval always starts at `pending`.
+
+```typescript
+import type { DocumentField } from '@volverjs/ai/documents'
+import { reviewDocumentField } from '@volverjs/ai/documents'
+
+function recordDecision(fields: DocumentField[], selected: DocumentField, decision: DocumentField['approval']) {
+    const reviewed = reviewDocumentField(selected, decision)
+    return fields.map(field => field === selected ? reviewed : field)
+}
+
+function approvedJson(fields: DocumentField[]) {
+    return JSON.stringify(fields.filter(field => field.approval === 'approved'))
+}
+```
+
+Call `recordDecision` only after a person reviews an individual field. `reviewDocumentField` returns a new immutable object. Only `valid` candidates can become `approved`. You can mark any candidate `rejected` or reset it to `pending`. For ambiguous values, review the document convention and extract again with explicit settings. Do not repair OCR characters silently.
+
+Use the original in-memory object and the same library instance. Cloning, serialization and worker transfer lose the review identity. This is a guard against accidental reuse, not authentication. On a server authorize each decision against the current document revision and never trust client-provided approval flags. Do not log extracted values or interpret them as commands or markup.
+
+The playground exports only approved fields from the current page. It uses a temporary document ID, not the filename. Changing extraction rules, rereading the page, navigating or clearing the document discards those decisions and revokes the old download URL. Previously saved files remain on disk. Keep them private. Editing the text draft or approving the page does not alter or approve its extracted fields.
+
 ### Review one page in Vue
 
 ```typescript

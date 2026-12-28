@@ -316,6 +316,10 @@ In Node, import from `@volverjs/ai/node` and pass PDF bytes instead of a `File`.
 
 Version 0.7.0 adds `reader.readPassages(input, { documentId })`. Supply a stable ID for one document revision. Results keep page numbers, exact text offsets, extraction source and any unambiguous word boxes, without storing previews. Use `createKeywordSearch` without an embedding model, or index the same passages with `SemanticSearch` for hybrid or semantic ranking. The [document search guide](docs/contents/documents.md#search-all-pages) covers citations, updates and snapshots.
 
+### Extract structured fields
+
+Version 0.8.0 adds `reader.readFields(input, { documentId })` for browsers and Node.js. Extract dates, currency amounts, email addresses, international phone numbers and labelled identifiers, including ISBN-13. Each candidate retains the original text, page, offsets and available word boxes. Format checks never approve a value. The [field review guide](docs/contents/documents.md#extract-structured-fields) explains how to resolve ambiguity, inspect the source and export approved fields locally. No embedding model is required.
+
 ## Image OCR
 
 In 0.4.0, `Ocr` reads printed Italian or English from a local PNG, JPEG or WebP. Choose the language explicitly. The first call loads the Tesseract WASM runtime and just that language (about 4.5 MB for Italian or 5.8 MB for English). No GPU or Transformers.js model is required.
@@ -939,8 +943,11 @@ See [GitHub Releases](https://github.com/volverjs/ai/releases) for published ver
 
 ### 0.8.0: Structured extraction
 
-- [ ] Extract dates, amounts, contacts and identifiers as candidates with source locations, configurable rules and separate validation and approval states.
-- [ ] Measure precision and recall per field. A valid checksum does not prove that a value was read correctly.
+- [x] [Extract and review fields](docs/contents/documents.md#extract-structured-fields) with source locations, configurable rules and separate validation and approval states.
+- [x] [Measure precision and recall per field](test/RELEASE.md#field-extraction-checks) on annotated synthetic pages, reporting text and OCR separately. A valid checksum does not prove that a value was read correctly.
+- [x] [Check the field review controls, highlighting and JSON download](test/RELEASE.md#field-review-in-chrome) in desktop Chrome and on a physical Android phone.
+- [x] [Compare native text and forced OCR](test/RELEASE.md#public-pdf-comparison) on a separate set of public PDFs. This checks agreement with another parser, not real-world accuracy.
+- [ ] Validate accuracy against independently annotated documents before making real-world quality claims.
 
 ### 0.9.0: Multimodal experiments
 

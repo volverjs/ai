@@ -1,5 +1,37 @@
 # Release checks
 
+## 0.8.0: Structured extraction
+
+### Field extraction checks
+
+Run `pnpm exec vitest run test/documentFields.test.ts test/documentReader.test.ts test/pdfFields.test.ts test/pdfFieldReview.test.ts` and `pnpm build` followed by `pnpm test:package`. The isolated package test checks the browser and Node declarations, native text and rotated pages, exact offsets and pending decisions before adding optional inference peers. For the benchmark, provision `pdfium` and `ocr-en` in a trusted local directory and run `pnpm bench:fields /absolute/path/to/models` after building.
+
+The fixture has five synthetic English pages with one annotated candidate per kind on each page, plus one negative page. It runs both embedded text and forced OCR on the same pages. A true positive requires the same page, kind and exact printed string, matched once. A changed spelling counts as a false positive and a missed reference. `wrongValue` counts mismatched normalizations or validation states among exact matches. Invalid and ambiguous candidates are expected detections, not usable values. This measures a small regression fixture, not independent accuracy on real documents.
+
+On 2026-12-27, macOS ARM64, Node 24.15.0, PDFium and the pinned English OCR assets produced the following counts. Precision is TP / (TP + FP), recall is TP / (TP + FN). There were no `wrongValue` errors among exact matches.
+
+| Kind | Native TP / FP / FN | Native precision / recall | OCR TP / FP / FN | OCR precision / recall |
+| --- | --- | --- | --- | --- |
+| Date | 5 / 0 / 0 | 100% / 100% | 5 / 0 / 0 | 100% / 100% |
+| Amount | 5 / 0 / 0 | 100% / 100% | 5 / 0 / 0 | 100% / 100% |
+| Email | 5 / 0 / 0 | 100% / 100% | 2 / 2 / 3 | 50% / 40% |
+| Phone | 5 / 0 / 0 | 100% / 100% | 5 / 0 / 0 | 100% / 100% |
+| Identifier | 5 / 0 / 0 | 100% / 100% | 5 / 0 / 0 | 100% / 100% |
+
+Use a local synthetic PDF to check the playground. Confirm it runs only on explicit request, highlights the original word boxes, distinguishes approval from validation, and excludes pending, rejected and draft text from the download. Change rules and files, reread the same page and navigate while checking that old URLs stop working. Never store real contacts, document IDs or full OCR output in fixtures or logs.
+
+### Field review in Chrome
+
+On 2026-12-28 before the final extraction-rule review, desktop Chrome 158 showed the first field after extraction at 28 widths from 320 to 1,500 CSS pixels. Selecting the same field again restored its position at all seven zoom levels on five widths. The synthetic download contained only the approved records. The physical Galaxy S10 (Android 12, Chrome 159) also retained focus after 14 decisions and restored both amount boxes at 400% after touch panning. A synthetic PDF was supplied at the file input over a USB loopback harness, not through the Android file picker. Chrome confirmed the JSON download. Check link revocation after navigation finishes, not while the previous reading is still current and the download control is temporarily hidden.
+
+After review, Chrome 158 repeated the 28 layout and 35 zoom checks on the release candidate. The JSON downloads contained five approved native candidates and one approved OCR candidate respectively. Six deliberately ambiguous values could not be approved. A separate OCR pass reproduced the two misread email addresses from the synthetic benchmark. The phone run above predates the final rule changes.
+
+### Public PDF comparison
+
+On 2026-12-28, a separate check used 25 pages from six public US government PDFs: IRS forms W-9, 1040 and 4506, USCIS form I-9 and Census Bureau retail and residential sales reports. Compare strings by page and kind against `pdftotext -layout` using numeric date, dollar amount and ASCII email patterns. Count each occurrence once, ignoring spacing in amounts. This is a comparison with another text parser, not a human-labelled accuracy estimate. It does not evaluate phone numbers or identifiers.
+
+On macOS ARM64, Node 22.16.0 and 24.15.0, native extraction matched all 10 date, 43 amount and 12 email references. The 43 amounts with a bare dollar sign and five two-digit dates stayed ambiguous. With English OCR forced on Node 24, 32 of 43 amounts matched and eight additional amount candidates appeared. Three of those passed format checks with a pound sign absent from the native page text. They stayed pending. Compare the original currency symbol before approval.
+
 ## 0.7.0: Document search
 
 ### Passage checks
