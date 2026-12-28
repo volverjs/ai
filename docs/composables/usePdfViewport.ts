@@ -1,5 +1,5 @@
 import type { Ref } from 'vue'
-import type { DocumentPassage } from '../../src/documents'
+import type { DocumentField } from '../../src/documents'
 import { nextTick, onScopeDispose, ref, watch } from 'vue'
 import { passageWords } from '../../src/documents/passages'
 
@@ -13,7 +13,7 @@ const anchorTerm = (word: string) => {
     return word.slice(0, end).toLowerCase()
 }
 
-export const passageAnchor = ({ text, coverage, regions }: Pick<DocumentPassage, 'text' | 'coverage' | 'regions'>, query = '') => {
+export const passageAnchor = ({ text, coverage, regions }: Pick<DocumentField, 'text' | 'coverage' | 'regions'>, query = '') => {
     const term = anchorTerm(query.trim())
     // Only complete coverage guarantees one box per whitespace-delimited word.
     if (coverage === 'full' && term) {

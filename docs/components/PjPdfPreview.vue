@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import type { DocumentPage, DocumentPassage } from '~/documents'
+import type { DocumentField, DocumentPage, DocumentPassage } from '~/documents'
 import { VvAlert, VvButton, VvDialog, VvSelect } from '@volverjs/ui-vue/components'
 import { computed, nextTick, ref, watch } from 'vue'
 import { passageAnchor, usePdfViewport } from '@/composables/usePdfViewport'
 
-const props = defineProps<{ page: DocumentPage, busy: boolean, error?: string, passage?: DocumentPassage, query?: string }>()
+const props = defineProps<{ page: DocumentPage, busy: boolean, error?: string, passage?: DocumentPassage | DocumentField, query?: string }>()
 const emit = defineEmits<{ navigate: [page: number], cancel: [] }>()
 const target = ref<HTMLElement>()
 const canvas = ref<HTMLCanvasElement>()
@@ -74,11 +74,17 @@ watch([() => props.page, canvas, boxes, () => props.passage], ([page, el, , pass
         }
     }
 }, { flush: 'post' })
+const revealSelection = () => {
+    if (props.passage && canvas.value && viewer.value) {
+        reveal(canvas.value, viewer.value)
+    }
+}
+defineExpose({ revealSelection })
 watch([() => props.passage, canvas], async ([passage, el]) => {
     if (passage && el) {
         await nextTick()
-        if (viewer.value && el === canvas.value && passage === props.passage) {
-            reveal(el, viewer.value)
+        if (el === canvas.value && passage === props.passage) {
+            revealSelection()
         }
     }
 }, { flush: 'post' })
@@ -127,7 +133,8 @@ watch([() => props.passage, canvas], async ([passage, el]) => {
                 </div>
                 <p id="pdf-controls-help" class="text-word-2 text-14 mt-sm">
                     <template v-if="passage">
-                        <strong v-if="passage.coverage === 'none'">No reliable boxes for this passage.</strong>
+                        <strong v-if="'kind' in passage">{{ passage.coverage === 'full' ? 'Field location highlighted.' : 'Only part of this field could be highlighted.' }}</strong>
+                        <strong v-else-if="passage.coverage === 'none'">No reliable boxes for this passage.</strong>
                         <strong v-else-if="passage.coverage === 'partial'">Only part of this passage could be highlighted.</strong>
                         <strong v-else>Selected passage highlighted.</strong>
                     </template>

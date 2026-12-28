@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import type { DocumentPage, DocumentPassage } from '~/documents'
+import type { DocumentField, DocumentPage, DocumentPassage } from '~/documents'
 import { VvAlert, VvButton, VvInputText, VvSelect } from '@volverjs/ui-vue/components'
 import { computed, ref, shallowRef, watch } from 'vue'
+import PjDocumentFields from '@/components/PjDocumentFields.vue'
 import PjFooter from '@/components/PjFooter.vue'
 import PjHeader from '@/components/PjHeader.vue'
 import PjPdfPreview from '@/components/PjPdfPreview.vue'
@@ -16,6 +17,9 @@ const { read, isLoading, error, cancel, reset } = useDocumentReader()
 const file = shallowRef<File>()
 const input = ref<HTMLInputElement>()
 const current = shallowRef<DocumentPage>()
+const documentId = ref('')
+const inspected = shallowRef<DocumentField>()
+const preview = ref<InstanceType<typeof PjPdfPreview>>()
 const message = ref('')
 const mode = ref<'never' | 'auto' | 'always'>('never')
 const language = ref<'it' | 'en'>('it')
@@ -27,8 +31,20 @@ const settings = computed(() => ({ language: language.value, ocr: mode.value }))
 const rankings = [{ label: 'Keywords', value: 'keyword' }, { label: 'Hybrid', value: 'hybrid' }, { label: 'Semantic', value: 'semantic' }]
 const { query, ranking, status, selected, locate, search, cancelSearch, emptyMessage, searching, hits, searchError } = usePdfSearch(file, settings)
 const busy = computed(() => isLoading.value || searching.value)
-watch([settings, query, ranking], () => {
+const lastSettings = shallowRef<typeof settings.value>()
+const inspect = (field?: DocumentField) => {
+    if (field && field === inspected.value) {
+        preview.value?.revealSelection()
+        return
+    }
+    if (field) {
+        selected.value = undefined
+    }
+    inspected.value = field
+}
+watch([settings, query, ranking, file], () => {
     message.value = ''
+    inspected.value = undefined
 })
 const submit = async () => {
     if (!busy.value) {
@@ -59,16 +75,17 @@ const select = () => {
         return
     }
     clear()
+    documentId.value = crypto.getRandomValues(new Uint32Array(4)).join('-')
     file.value = selected
 }
-let lastSettings: typeof settings.value | undefined
 const show = async (page: number, hit?: DocumentPassage) => {
     if (!file.value || busy.value) {
         return
     }
     message.value = ''
     selected.value = undefined
-    if (hit && current.value?.number === page && lastSettings === settings.value && locate(hit, current.value)) {
+    inspected.value = undefined
+    if (hit && current.value?.number === page && lastSettings.value === settings.value && locate(hit, current.value)) {
         return
     }
     const result = await read(file.value, { page, preview: true, ...settings.value })
@@ -87,7 +104,7 @@ const show = async (page: number, hit?: DocumentPassage) => {
     }
     invalidate()
     current.value = result
-    lastSettings = settings.value
+    lastSettings.value = settings.value
     draft.value = drafts.get(page) ?? result.text
     if (hit && !locate(hit, result)) {
         message.value = 'This reading does not match the selected passage. Clear and reopen the document.'
@@ -156,7 +173,7 @@ const show = async (page: number, hit?: DocumentPassage) => {
             </form>
             <VvAlert v-if="message" modifiers="danger" :title="message" />
             <div v-if="current" class="grid md:grid-cols-2 gap-lg">
-                <PjPdfPreview :page="current" :busy :passage="selected" :query :error="message" @navigate="show" @cancel="searching ? cancelSearch() : cancel()" />
+                <PjPdfPreview ref="preview" :page="current" :busy :passage="inspected ?? selected" :query="inspected ? undefined : query" :error="message" @navigate="show" @cancel="searching ? cancelSearch() : cancel()" />
                 <div class="pdf-review flex flex-col gap-md min-w-0">
                     <p v-if="!current.text">
                         If this page contains printed text, choose Always use OCR and read again.
@@ -173,6 +190,7 @@ const show = async (page: number, hit?: DocumentPassage) => {
                     <PjReviewedText v-model="draft" name="pdf-draft" label="Review this page" approve-label="Approve page" :download="`page-${current.number}.txt`" :export-url :clipboard :disabled="isLoading" @approve="approve" @copy="copy" />
                 </div>
             </div>
+            <PjDocumentFields v-if="current?.text && lastSettings === settings" :page="current" :document-id :busy :active="inspected" @inspect="inspect" />
         </div>
         <PjFooter class="mt-xl" />
     </div>
