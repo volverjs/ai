@@ -214,6 +214,7 @@ it('matches complete scale words and extension markers without consuming other w
     expect(fields('USD 8 monthly')[0].normalized).toBe('USD 8.00')
     expect(fields('Invoice: 12 September 2024\nOrdine: 11 dic. 2026')).toEqual([])
     expect(fields('ABC2026-03-26 \u{10400}12/31/2026 2026-12-25').map(f => f.text)).toEqual(['2026-12-25'])
+    expect(fields('1/2/26 1/2/026 1/2/2026 1/2/20260').map(f => f.text)).toEqual(['1/2/26', '1/2/2026'])
 })
 
 it('separates a compact invoice number marker from the exact code without stripping a SKU prefix', () => {

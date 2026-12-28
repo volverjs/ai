@@ -259,7 +259,7 @@ export const scanFields = (original: string, rules: Rules) => {
         matches.push({ kind, check, start, end, ...value })
     }
     // A numeric column beside a date must not consume the date's day or year as part of the price.
-    const dates = /\d{4}-\d{2}-\d{2}|\d{1,2}([./-])\d{1,2}\1(?:\d{4}|\d{2})/gu
+    const dates = /\d{4}-\d{2}-\d{2}|\d{1,2}([./-])\d{1,2}\1(?:\d{2}){1,2}/gu
     const prices = text.replaceAll(dates, (date: string, _separator: string | undefined, start: number) => {
         const end = start + date.length
         const before = text.slice(Math.max(0, start - 2), start)
