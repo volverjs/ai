@@ -105,7 +105,13 @@ const money = (value: string, currency: string, negative: boolean, separator: Ru
 type Add = (kind: FieldKind, check: Match['check'], start: number, end: number, result: Value) => void
 
 // A suffix outside a rule's grammar is not evidence that the shorter token is complete.
-const tokenEnd = (text: string, end: number) => /^(?:$|[\s;!)}\]>]|\?(?=\s|$)|[.,:](?![\p{L}\p{N}]))/u.test(text.slice(end, end + 3))
+const tokenEnd = (text: string, end: number) => {
+    const tail = text.slice(end, end + 3)
+    if (/^[.,:]/u.test(tail)) {
+        return !/^[\p{L}\p{N}\p{M}\p{Cf}]/u.test(tail.slice(1))
+    }
+    return /^(?:$|[\s;!)}\]>]|\?(?=\s|$))/u.test(tail)
+}
 
 const amountPrefix = /(?<![\p{L}\p{N}_])(?:[-+−(] {0,8})?(EUR|USD|GBP|[€£$]) {0,8}(?:[-+−(] {0,8})?$/u
 const amountSuffix = /^[)−-]? {0,8}(EUR|USD|GBP|[€£$])(?![\p{L}\p{N}_])/u
@@ -166,7 +172,7 @@ const emails = (text: string, add: Add) => {
         const parts = domain.split('.')
         const ok = local.length + domain.length < 254 && !local.startsWith('.') && !local.endsWith('.') && !local.includes('..') && parts.length > 1
             && /^[a-z]{2,63}$/iu.test(parts.at(-1)!) && parts.every(p => /^[a-z0-9-]{1,63}$/iu.test(p) && !p.startsWith('-') && !p.endsWith('-'))
-        const wrapped = /[.+_-] *(?:\r\n?|[\n\u2028\u2029]) *$/u.test(text.slice(Math.max(0, m.index - 68), m.index))
+        const wrapped = /[.%+'_-] *(?:\r\n?|[\n\u2028\u2029]) *$/u.test(text.slice(Math.max(0, m.index - 68), m.index))
         const address = ok ? valid(`${local}@${domain.toLowerCase()}`) : invalid
         add('email', 'syntax', m.index, m.index + local.length + 1 + domain.length, wrapped || local.startsWith('-') ? ambiguous : address)
     }

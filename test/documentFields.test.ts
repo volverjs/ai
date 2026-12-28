@@ -182,6 +182,26 @@ it.each([
     expect(() => reviewDocumentField(row, 'approved')).toThrow(RangeError)
 })
 
+it('does not approve a truncated field across punctuation and hidden continuations', () => {
+    for (const mark of ['\u200B', '\u00AD', '\u0301', '\u{E0001}', '\u{1D165}']) {
+        expect(fields(`EUR 12.${mark}50`)).toEqual([])
+        expect(fields(`ID: AX-42.${mark}2`)).toEqual([])
+        expect(fields(`EUR 12,${mark}50`)).toEqual([])
+    }
+    expect(fields('EUR 12.\nID: AX-42.').map(r => r.normalized)).toEqual(['EUR 12.00', 'AX-42'])
+})
+
+it('keeps possible email continuations after local-part punctuation out of approved exports', () => {
+    for (const mark of ['\'', '%', '+', '.', '_', '-']) {
+        const address = `d${mark}angelo@example.org`
+        expect(fields(address)[0].normalized).toBe(address)
+        const [part] = fields(`d${mark}\r\nangelo@example.org`)
+        expect(part).toMatchObject({ kind: 'email', text: 'angelo@example.org', validation: 'ambiguous' })
+        expect(part.normalized).toBeUndefined()
+        expect(() => reviewDocumentField(part, 'approved')).toThrow(RangeError)
+    }
+})
+
 it('matches complete scale words and extension markers without consuming other words', () => {
     for (const scale of ['K', 'm', 'bn', 'tn', 'mln', 'mld', 'mio', 'mila', 'milione', 'miliardi', 'bilioni', 'trilione', 'thousands', 'million', 'billions', 'trillions']) {
         const text = `USD 8 ${scale}`

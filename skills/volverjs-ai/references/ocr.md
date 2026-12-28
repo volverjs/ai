@@ -16,7 +16,9 @@ For citations, verify `documentId`, `page`, `source` and the UTF-16 slice `page.
 
 Check for `readFields` first. Use `reader.readFields(input, { documentId, kinds, signal })` for an entire PDF or `extractDocumentFields(documentId, page, options)` for one unedited reading. Import from the same documents or Node entry throughout. Use revision-scoped IDs and select only the kinds needed. Set `dateOrder` (`DMY` or `MDY`) and `decimalSeparator` only when the document convention is known. `identifierLabels` replaces the default literal labels. `ISBN` and `ISBN-13` always use the dedicated checksum rule. No caller-supplied regular expressions.
 
-Keep the original `text`, `source`, `page`, half-open UTF-16 offsets and available `regions` with the candidate. A `valid` result means the stated check passed, not that the OCR, currency, address or person was verified. Never approve automatically. After an explicit human decision use `reviewDocumentField(field, 'approved')` on the original object. Replace the previous decision rather than appending both. Never trust serialized approval flags or carry decisions to a different reading. Keep exports private and omit unapproved fields.
+Keep the original `text`, `source`, `page`, half-open UTF-16 offsets and available `regions` with the candidate. A `valid` result means the stated check passed, not that the OCR, currency, address or person was verified. Never approve automatically. Only candidates with `field.validation === 'valid'` can be approved. For an ambiguous date or amount, confirm the document convention and extract again with an explicit `dateOrder` or `decimalSeparator` before review.
+
+After an explicit human decision, call `reviewDocumentField(field, 'approved')` on the original valid candidate. Replace the previous decision rather than appending both. Never trust serialized approval flags or carry decisions to a different reading. Keep exports private and omit unapproved fields.
 
 ## Node.js (0.5.0 and later)
 
