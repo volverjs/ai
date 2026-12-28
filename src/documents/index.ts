@@ -5,6 +5,7 @@ import PdfWorker from '../workers/pdf?worker'
 import { copyPdf, DocumentError, MAX_PDF_BYTES, PageReader } from './stream.js'
 
 export { pdfAsset } from './asset.js'
+export { type DocumentField, extractDocumentFields, type FieldKind, type FieldOptions, type FieldRequest, reviewDocumentField } from './fields.js'
 export { type DocumentPassage, type PassageOptions, type PassageRequest, splitDocumentPage } from './passages.js'
 export { type DocumentBlock, DocumentError, type DocumentPage, type DocumentRequest, MAX_PDF_BYTES, MAX_PDF_PAGES } from './stream.js'
 export type DocumentReaderOptions = ReaderOptions & { assetBaseUrl?: string }

@@ -5,6 +5,7 @@ import { isUint8Array } from 'node:util/types'
 import { copyPdf, DocumentError, PageReader } from '../documents/stream.js'
 
 export { pdfAsset } from '../documents/asset.js'
+export { type DocumentField, extractDocumentFields, type FieldKind, type FieldOptions, type FieldRequest, reviewDocumentField } from '../documents/fields.js'
 export { type DocumentPassage, type PassageOptions, type PassageRequest, splitDocumentPage } from '../documents/passages.js'
 export { type DocumentBlock, DocumentError, type DocumentPage, type DocumentRequest, MAX_PDF_BYTES, MAX_PDF_PAGES } from '../documents/stream.js'
 export type DocumentReaderOptions = ReaderOptions & { modelPath?: string }

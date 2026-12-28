@@ -56,6 +56,7 @@ run(process.execPath, [smoke])
 assert(!readdirSync(join(deps, '@volverjs/ai'), { recursive: true }).some(file => /\.(?:wasm|onnx|traineddata(?:\.gz)?)$/.test(file)))
 const pdfTest = join(app, 'documents.mjs')
 writeFileSync(pdfTest, readFileSync(new URL('./documents.mjs', import.meta.url)))
+writeFileSync(join(app, 'pdfFixture.mjs'), readFileSync(new URL('./pdfFixture.mjs', import.meta.url)))
 assert(!existsSync(join(deps, '@embedpdf/pdfium')))
 assert(existsSync(join(deps, '.bin/volver-ai')))
 assert(statSync(join(deps, '@volverjs/ai/dist/node/pdf.js')).size < 1000000, 'PDFium must stay external')
@@ -63,6 +64,14 @@ run(process.execPath, [pdfTest, resolve('node_modules/@embedpdf/pdfium/dist/pdfi
 const entry = join(app, 'check.ts')
 const check = () => run('tsc', ['--ignoreConfig', '--strict', '--module', 'esnext', '--moduleResolution', 'bundler', '--target', 'es2022', '--noEmit', entry])
 const core = `import { DocumentReader, type DocumentPage, type DocumentPassage, splitDocumentPage } from '@volverjs/ai/documents'
+import { type DocumentField, extractDocumentFields, type FieldKind, type FieldRequest, reviewDocumentField } from '@volverjs/ai/documents'
+const fieldRequest: FieldRequest = { documentId: 'v2', kinds: ['date', 'amount'], dateOrder: 'DMY', decimalSeparator: ',' }
+const fields: DocumentField[] = await new DocumentReader().readFields(new Blob(), fieldRequest)
+const checked: FieldKind = reviewDocumentField(fields[0], 'rejected').kind
+// @ts-expect-error Review is explicit and does not mutate the source candidate.
+fields[0].approval = 'approved'
+// @ts-expect-error Never execute a caller-supplied pattern.
+extractDocumentFields('v2', {} as DocumentPage, { identifierLabels: [/abc/] })
 import { createKeywordSearch } from '@volverjs/ai'
 const pdf = new DocumentReader({ ocr: 'auto', language: 'en', assetBaseUrl: '/models' })
 const pages: AsyncIterable<DocumentPage> = pdf.read(new Blob(), { preview: true })
@@ -212,7 +221,13 @@ const busy: ImageErrorCode = 'ERR_AI_BUSY'
 import { createGlossary, LanguageDetector, resolveSourceLanguage, Translator, type LanguagePrediction, type NodeTranslationModel, type TranslationResult } from '@volverjs/ai/node'
 import { Ocr, type OcrResult, Transcription, type Transcript, formatTranscript, transcriptionLanguages } from '@volverjs/ai/node'
 import { createKeywordSearch, DocumentReader, type DocumentPage, type DocumentPassage, splitDocumentPage } from '@volverjs/ai/node'
+import { type DocumentField, type FieldOptions, reviewDocumentField } from '@volverjs/ai/node'
 const documents = new DocumentReader({ modelPath: './models', ocr: 'auto', language: 'it' })
+const rules: FieldOptions = { identifierLabels: ['lot'], kinds: ['identifier'] }
+const candidates: DocumentField[] = await documents.readFields(Buffer.alloc(10), { documentId: 'v1', ...rules })
+const decision: DocumentField = reviewDocumentField(candidates[0], 'approved')
+// @ts-expect-error Never take a URL or file path from a payload.
+documents.readFields('user.pdf', { documentId: 'v1' })
 const passages: DocumentPassage[] = await documents.readPassages(Buffer.alloc(10), { documentId: 'v1', signal: AbortSignal.timeout(2000) })
 const hits = createKeywordSearch(passages, { id: 'id', fields: ['text'] })('tax')
 const citedText: string = hits[0].item.text

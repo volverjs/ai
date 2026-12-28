@@ -178,3 +178,11 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - PDF readers now copy only the checked byte range when a shared input buffer grows during a read.
+
+## 0.8.0 - 2026-12-28
+
+### Added
+
+- Extract dates, currency amounts, email addresses, international phone numbers and labelled identifiers from PDF text or OCR in browsers and Node.js. Each candidate links back to the original page and text range.
+- Choose date order, decimal separator and identifier labels. Review ambiguous values separately from format and ISBN-13 checks.
+- Highlight fields on the original page in the PDF playground, approve or reject individual candidates and download only approved fields as JSON.

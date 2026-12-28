@@ -34,6 +34,8 @@ API from the version string alone.
   Do not import this entry in a client or silently send browser input to a server.
 - 0.6 adds `@volverjs/ai/documents` for browser PDF reading,
   `DocumentReader` in the Node entry and the `volver-ai models` CLI.
+- 0.8 adds structured PDF field candidates and explicit review in the browser
+  documents and Node entries. Check for `readFields` in the installed version.
 - Import framework-independent browser classes from `@volverjs/ai` and Vue composables
   from `@volverjs/ai/vue`. Keep Vue and UI packages out of core consumers.
 
@@ -46,7 +48,7 @@ actual data model, ID type and runtime constraints, not just the example fields.
 | --- | --- | --- |
 | Detect a language, translate or apply a glossary | [Translation](references/translation.md) | Confirm uncertain languages and separate translation consent from detection. |
 | Transcribe audio or record a clip | [Speech and subtitles](references/speech.md) | Select the spoken language. Request microphone access only for recording. |
-| Read a PDF, scan a document or translate an image | [PDF, camera and OCR](references/ocr.md) | Check for the 0.6 document entry. Separate reading, review and translation. |
+| Read or search a PDF, extract fields, scan a document or translate an image | [PDF, camera and OCR](references/ocr.md) | Check the installed document APIs. Separate reading, validation, approval and translation. |
 | Remove backgrounds or extract alpha masks | [Background removal](references/background-removal.md) | Choose a model and output. On Node, check orientation before using a guide mask. |
 | Obtain vectors for short text | [Embeddings](references/embeddings.md) | Pick one encoder and a stable vector space. |
 | Find products, help articles or identifiers | [Semantic search](references/semantic-search.md) | Use words for codes, cosine for paraphrases, hybrid for both. |

@@ -25,10 +25,14 @@ export type DocumentPassage = {
 
 type Word = { text: string, start: number, block?: DocumentBlock }
 
-export const passageLength = (documentId: string, maxLength = 384) => {
+export const checkDocumentId = (documentId: string) => {
     if (typeof documentId !== 'string' || !documentId.trim() || documentId.length > 256) {
         throw new TypeError('Supply a nonblank document ID of at most 256 characters')
     }
+}
+
+export const passageLength = (documentId: string, maxLength = 384) => {
+    checkDocumentId(documentId)
     if (!Number.isInteger(maxLength) || maxLength < 16 || maxLength > 480) {
         throw new RangeError('Passage length must be an integer from 16 to 480')
     }
@@ -63,13 +67,17 @@ const align = (words: Word[], blocks: DocumentBlock[]) => {
 // JavaScript whitespace excludes U+0085. Substitute one code unit only when locating words.
 export const passageWords = (text: string): Word[] => Array.from(text.replaceAll('\u0085', ' ').matchAll(/\S+/gu), match => ({ text: match[0], start: match.index }))
 
-function* boundedWords(page: DocumentPage, limit: number): Generator<Word> {
+export const pageWords = (page: DocumentPage) => {
     const words = passageWords(page.text)
     // OCR text and boxes come from separate outputs: a missing token may be a word fragment.
     if (page.source === 'native' || words.length === page.blocks.length) {
         align(words, page.blocks)
     }
-    for (const word of words) {
+    return words
+}
+
+function* boundedWords(page: DocumentPage, limit: number): Generator<Word> {
+    for (const word of pageWords(page)) {
         if (word.text.length <= limit) {
             yield word
             continue

@@ -63,6 +63,54 @@ it('copies only the checked PDF view when shared memory grows', () => {
     expect(copy.buffer.byteLength).toBe(input.length)
 })
 
+it('checks field settings before opening, snapshots the rules and releases the reader on abort', async () => {
+    vi.useFakeTimers()
+    const { reader, sent, close, reply } = harness()
+    await expect(reader.readFields(input, { documentId: 'v1', kinds: [] })).rejects.toThrow(TypeError)
+    expect(sent).toHaveLength(0)
+    const controller = new AbortController()
+    const pending = reader.readFields(input, { documentId: 'v1', signal: controller.signal, onProgress: () => controller.abort() })
+    await vi.advanceTimersByTimeAsync(0)
+    reply(1)
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    expect(close).toHaveBeenCalledOnce()
+    const identifierLabels = ['lot']
+    const progress: number[] = []
+    const read = vi.spyOn(reader, 'read').mockImplementation(async function* () {
+        yield { ...result, blocks: [], text: 'Lot: RX-01' }
+        yield { ...result, blocks: [], number: 2, text: 'Lot: RX-02' }
+    })
+    const retry = reader.readFields(input, {
+        documentId: 'v1',
+        identifierLabels,
+        onProgress: async (page) => {
+            progress.push(page)
+        },
+    })
+    identifierLabels[0] = 'other'
+    expect((await retry).map(row => row.text)).toEqual(['RX-01', 'RX-02'])
+    expect(progress).toEqual([1, 2])
+    read.mockImplementation(async function* () {
+        yield { ...result, blocks: [], text: 'ID: A-1' }
+        yield { ...result, blocks: [], number: 2, text: '2024-01-01\n'.repeat(1001) }
+    })
+    await expect(reader.readFields(input, { documentId: 'v1' })).rejects.toMatchObject({ code: 'limit', page: 2 })
+})
+
+it('enforces the whole-document field limit before progress and never returns a truncated batch', async () => {
+    const { reader } = harness()
+    const progress = vi.fn()
+    const fullPage = 'ID: A-1\n'.repeat(1000)
+    vi.spyOn(reader, 'read').mockImplementation(async function* () {
+        for (let number = 1; number <= 11; number++) {
+            yield { ...result, blocks: [], number, pageCount: 11, text: number === 11 ? 'ID: B-2' : fullPage }
+        }
+    })
+    await expect(reader.readFields(input, { documentId: 'v1', onProgress: progress })).rejects.toMatchObject({ code: 'limit', page: 11 })
+    expect(progress).toHaveBeenLastCalledWith(10, 11)
+    expect(progress).toHaveBeenCalledTimes(10)
+})
+
 it('collects a complete document in one session without asking for previews', async () => {
     const { reader, sent, close, reply } = harness()
     vi.useFakeTimers()

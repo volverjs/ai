@@ -101,6 +101,7 @@
         "bench:search": "node test/benchmark-search.mjs",
         "bench:vision": "node --experimental-strip-types test/benchmark-vision.mjs",
         "bench:ocr": "node test/benchmark-ocr.mjs",
+        "bench:fields": "node test/benchmark-fields.mjs",
         "precompile:search": "node scripts/precompile-search.mjs",
         "test-vitest": "vitest run",
         "test-vitest-watch": "vitest",
