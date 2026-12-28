@@ -182,6 +182,20 @@ it.each([
     expect(() => reviewDocumentField(row, 'approved')).toThrow(RangeError)
 })
 
+it('matches complete scale words and extension markers without consuming other words', () => {
+    for (const scale of ['K', 'm', 'bn', 'tn', 'mln', 'mld', 'mio', 'mila', 'milione', 'miliardi', 'bilioni', 'trilione', 'thousands', 'million', 'billions', 'trillions']) {
+        const text = `USD 8 ${scale}`
+        expect(fields(text)).toMatchObject([{ text, validation: 'ambiguous' }])
+    }
+    for (const suffix of ['/17', '#12', ' x. 011', ' (extension: 14)', ';ext=003', ', int. 12', ' interno 24']) {
+        const text = `+1 202 555 0119${suffix}`
+        expect(fields(text)).toMatchObject([{ text, validation: 'ambiguous' }])
+    }
+    expect(fields('USD 8 monthly')[0].normalized).toBe('USD 8.00')
+    expect(fields('Invoice: 12 September 2024\nOrdine: 11 dic. 2026')).toEqual([])
+    expect(fields('ABC2026-03-26 \u{10400}12/31/2026 2026-12-25').map(f => f.text)).toEqual(['2026-12-25'])
+})
+
 it('separates a compact invoice number marker from the exact code without stripping a SKU prefix', () => {
     const text = 'Fattura n.123\nInvoice no.0045\nOrdine N.007/25\nSKU: N.123\nInvoice: N.ORTH-79'
     const rows = fields(text)

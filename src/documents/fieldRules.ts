@@ -109,7 +109,9 @@ const tokenEnd = (text: string, end: number) => /^(?:$|[\s;!)}\]>]|\?(?=\s|$)|[.
 
 const amountPrefix = /(?<![\p{L}\p{N}_])(?:[-+−(] {0,8})?(EUR|USD|GBP|[€£$]) {0,8}(?:[-+−(] {0,8})?$/u
 const amountSuffix = /^[)−-]? {0,8}(EUR|USD|GBP|[€£$])(?![\p{L}\p{N}_])/u
-const multiplier = /^\s+(?:k|m|bn|tn|mln|mld|mio|mila|milion[ei]|miliard[oi]|bilion[ei]|trilion[ei]|thousands?|millions?|billions?|trillions?)\b/iu
+const scaleAbbreviation = /^\s+(?:k|m|bn|tn|mln|mld|mio)\b/iu
+const italianScale = /^\s+(?:mila|milion[ei]|miliard[oi]|bilion[ei]|trilion[ei])\b/iu
+const englishScale = /^\s+(?:thousands?|millions?|billions?|trillions?)\b/iu
 const rangeStart = /^\s+(?:to|a)\s+\d/iu
 
 const uncertainSign = (text: string, start: number, before: string, after: number, end: number) => {
@@ -146,7 +148,7 @@ const amounts = (text: string, rules: Rules, add: Add) => {
         const start = match.index - before.length
         const stop = after + (suffix?.[0].length ?? 0)
         const rest = text.slice(stop)
-        const scale = multiplier.exec(rest)
+        const scale = scaleAbbreviation.exec(rest) ?? italianScale.exec(rest) ?? englishScale.exec(rest)
         const end = stop + (scale?.[0].length ?? Number(/[)−+-]/u.test(text[stop] ?? '')))
         if (!amountBoundaries(text, start, end)) {
             continue
@@ -176,7 +178,8 @@ const phones = (text: string, add: Add) => {
         const digits = number.replaceAll(/\D/gu, '')
         const end = m.index + number.length
         const rest = text.slice(end)
-        const extension = /^(?: *[/#] *|[,; ]+\(?(?:ext(?:ension)?|x|int(?:erno)?)\.?[=:# ]{0,8})\d+\)?/iu.exec(rest)
+        const extension = /^ *[/#] *\d+\)?/u.exec(rest)
+            ?? /^[,; ]+\(?(?:ext|extension|x|int|interno)\.?[=:# ]{0,8}\d+\)?/iu.exec(rest)
         const stop = end + (extension?.[0].length ?? 0)
         if (!tokenEnd(text, stop)) {
             continue
@@ -191,17 +194,19 @@ const phones = (text: string, add: Add) => {
 
 const identifierEnd = (text: string, end: number) => tokenEnd(text, end) && !/^ +[\d\p{Pd}/−]/u.test(text.slice(end))
 
-const monthAndYear = /^ +(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|gen|mag|giu|lug|ago|set|ott|dic)[a-z]{0,6}\.? +\d{4}\b/iu
+const monthPrefixes = new Set(['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC', 'GEN', 'MAG', 'GIU', 'LUG', 'AGO', 'SET', 'OTT', 'DIC'])
+const monthAndYear = /^ +([a-z]{3})[a-z]{0,6}\.? +\d{4}\b/iu
 
 const partialReference = (code: string, rest: string) => {
     // Do not turn the first group of a bank reference or a written date into a standalone ID.
     if (/^[a-z]{2}\d{2}$/iu.test(code) && /^ +[a-z\d]{4} +[a-z\d]{4}\b/iu.test(rest)) {
         return true
     }
-    return /^\d{1,2}$/u.test(code) && monthAndYear.test(rest)
+    const month = /^\d{1,2}$/u.test(code) && monthAndYear.exec(rest)
+    return !!month && monthPrefixes.has(month[1].toUpperCase())
 }
 
-const identifiers = (text: string, rules: Rules, add: Add) => {
+const isbnNumbers = (text: string, add: Add) => {
     for (const m of text.matchAll(/(?<![\p{L}\p{N}_])ISBN(?:-13)?[ :#]{1,8}(\d(?:[ -]?\d){12})/giu)) {
         const end = m.index + m[0].length
         if (!identifierEnd(text, end)) {
@@ -211,6 +216,9 @@ const identifiers = (text: string, rules: Rules, add: Add) => {
         const sum = Array.from(digits).reduce((total, d, i) => total + Number(d) * (i % 2 ? 3 : 1), 0)
         add('identifier', 'isbn13', end - m[1].length, end, /^97[89]/u.test(digits) && sum % 10 === 0 ? valid(digits) : invalid)
     }
+}
+
+const labelledCodes = (text: string, rules: Rules, add: Add) => {
     for (const m of text.matchAll(/(?<![\p{L}\p{N}_-])\p{L}[\p{L}\p{N}_-]{0,31}(?=[.:# \t])/gu)) {
         if (!rules.labels.has(m[0].toLowerCase())) {
             continue
@@ -245,10 +253,11 @@ export const scanFields = (original: string, rules: Rules) => {
         matches.push({ kind, check, start, end, ...value })
     }
     // A numeric column beside a date must not consume the date's day or year as part of the price.
-    const dates = /(?<![\p{L}\p{N}\p{M}\p{Cf}_./+-])(?:\d{4}-\d{2}-\d{2}|\d{1,2}([./-])\d{1,2}\1(?:\d{4}|\d{2}))/gu
+    const dates = /\d{4}-\d{2}-\d{2}|\d{1,2}([./-])\d{1,2}\1(?:\d{4}|\d{2})/gu
     const prices = text.replaceAll(dates, (date: string, _separator: string | undefined, start: number) => {
         const end = start + date.length
-        if (!tokenEnd(text, end)) {
+        const before = text.slice(Math.max(0, start - 2), start)
+        if (/[\p{L}\p{N}\p{M}\p{Cf}_./+-]$/u.test(before) || !tokenEnd(text, end)) {
             return date
         }
         add('date', 'calendar', start, end, dateValue(date, rules.dateOrder))
@@ -257,7 +266,8 @@ export const scanFields = (original: string, rules: Rules) => {
     amounts(prices, rules, add)
     emails(text, add)
     phones(text, add)
-    identifiers(text, rules, add)
+    isbnNumbers(text, add)
+    labelledCodes(text, rules, add)
     matches.sort((a, b) => a.start - b.start || b.end - a.end)
     // Resolve conflicts before filtering: hiding a field must not make its rival safe to approve.
     let previous: Match | undefined
