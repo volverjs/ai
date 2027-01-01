@@ -87,6 +87,13 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | never
     >,
+    '/examples/visual-search': RouteRecordInfo<
+      '/examples/visual-search',
+      '/examples/visual-search',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
   }
 
   /**
@@ -159,6 +166,14 @@ declare module 'vue-router/auto-routes' {
     'docs/pages/examples/translator.vue': {
       routes:
         | '/examples/translator'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'docs/pages/examples/visual-search.vue': {
+      routes:
+        | '/examples/visual-search'
       views:
         | never
       pathParamNames:
