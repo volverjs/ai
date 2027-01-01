@@ -1,7 +1,7 @@
 const squaredNorm = (vector: Float32Array) => {
     let squared = 0
-    for (let i = 0; i < vector.length; i++) {
-        squared += vector[i] * vector[i]
+    for (const value of vector) {
+        squared += value * value
     }
     return squared
 }

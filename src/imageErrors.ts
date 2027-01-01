@@ -28,7 +28,7 @@ export class InvalidImageType extends TypeError {
 }
 
 export const imageType = (header: Uint8Array) => {
-    const magic = String.fromCharCode(...header.subarray(0, 12))
+    const magic = String.fromCodePoint(...header.subarray(0, 12))
     if (magic.startsWith('\x89PNG\r\n\x1A\n')) {
         return 'image/png'
     }

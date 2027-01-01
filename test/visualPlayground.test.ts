@@ -145,7 +145,7 @@ it('separates startup and model file progress from completed images, then stops 
     await vi.advanceTimersByTimeAsync(2000)
     const bar = () => root.querySelector('progress')!
     expect(bar().hasAttribute('value')).toBe(false)
-    expect(root.textContent).toContain('Preparing the image model')
+    expect(bar().parentElement!.querySelector('output')?.textContent).toContain('Preparing the image model')
     expect(root.textContent).toContain('2 s')
     const update = image.mock.calls[0][1]!.onProgress!
     const file = { status: WorkerStatus.Progress as const, file: 'onnx/vision_model_quantized.onnx', loaded: 40, total: 100, progress: 40, name: 'model' }
@@ -317,8 +317,9 @@ it('discards a draft by touch without resetting a custom color or the ranking', 
     await vi.waitFor(() => expect(root.querySelector('output img')).toBeTruthy())
     const ranking = root.querySelector('output')!.textContent
     await enterColor(root, '3a6')
-    const hint = root.querySelector('#padding-error')!
+    const hint = root.querySelector('fieldset[aria-labelledby="padding-label"] output#padding-error')!
     expect(hint.textContent).not.toContain('Escape')
+    expect(root.querySelector('output[tabindex="-1"]')!.textContent).toBe(ranking)
     const keep = [...root.querySelectorAll('button')].find(button => button.textContent.trim() === 'Keep #3a6b90')!
     expect(keep.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     await click('Keep #3a6b90')

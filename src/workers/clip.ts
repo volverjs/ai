@@ -28,12 +28,36 @@ const samples = (size: number, length: number) => {
     })
 }
 
-export const clipPixels = ({ data, width, height }: Pixels, padding?: string) => {
+type Sample = ReturnType<typeof samples>[number]
+const plane = side * side
+
+const samplePixel = ({ data, width, height }: Pixels, row: Sample, column: Sample, output: Float32Array, index: number, margin?: Uint8ClampedArray) => {
+    // Preserve the Float32 accumulation order of an explicitly padded bitmap for quantized inference.
+    for (let dy = 0; dy < row.weights.length; dy++) {
+        const sy = row.start + dy
+        for (let dx = 0; dx < column.weights.length; dx++) {
+            const sx = column.start + dx
+            const outside = margin && (sy < 0 || sy >= height || sx < 0 || sx >= width)
+            const pixels = outside ? margin : data
+            const p = outside ? 0 : (sy * width + sx) * 4
+            const weight = row.weights[dy] * column.weights[dx] * pixels[p + 3] / (255 * 255)
+            for (let c = 0; c < 3; c++) {
+                output[c * plane + index] += (pixels[p + c] - imageMatte) * weight
+            }
+        }
+    }
+    for (let c = 0; c < 3; c++) {
+        const i = c * plane + index
+        output[i] = (imageMatte / 255 + output[i] - mean[c]) / deviation[c]
+    }
+}
+
+export const clipPixels = (image: Pixels, padding?: string) => {
+    const { width, height } = image
     const size = padding ? Math.max(width, height) : Math.min(width, height)
     const margin = padding ? Uint8ClampedArray.of(...[1, 3, 5].map(i => Number.parseInt(padding.slice(i, i + 2), 16)), 255) : undefined
     const columns = samples(size, width)
     const rows = samples(size, height)
-    const plane = side * side
     const output = new Float32Array(plane * 3)
     for (const [y, row] of rows.entries()) {
         for (const [x, column] of columns.entries()) {
@@ -45,24 +69,7 @@ export const clipPixels = ({ data, width, height }: Pixels, padding?: string) =>
                 }
                 continue
             }
-            // Preserve the Float32 accumulation order of an explicitly padded bitmap for quantized inference.
-            for (let dy = 0; dy < row.weights.length; dy++) {
-                const sy = row.start + dy
-                for (let dx = 0; dx < column.weights.length; dx++) {
-                    const sx = column.start + dx
-                    const outside = margin && (sy < 0 || sy >= height || sx < 0 || sx >= width)
-                    const pixels = outside ? margin : data
-                    const p = outside ? 0 : (sy * width + sx) * 4
-                    const weight = row.weights[dy] * column.weights[dx] * pixels[p + 3] / (255 * 255)
-                    for (let c = 0; c < 3; c++) {
-                        output[c * plane + index] += (pixels[p + c] - imageMatte) * weight
-                    }
-                }
-            }
-            for (let c = 0; c < 3; c++) {
-                const i = c * plane + index
-                output[i] = (imageMatte / 255 + output[i] - mean[c]) / deviation[c]
-            }
+            samplePixel(image, row, column, output, index, margin)
         }
     }
     return output

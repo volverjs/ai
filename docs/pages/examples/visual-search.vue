@@ -62,7 +62,8 @@ const createGallery = (options: ImageEmbeddingOptions) => {
             unload()
             mode = next
         }
-        return encoder ??= new ImageEmbedding(options)
+        encoder ??= new ImageEmbedding(options)
+        return encoder
     }
     // One projection per catalog Blob, scoped to this framing and build (at most 48 KiB).
     const vectors = new WeakMap<Blob, Float32Array>()
@@ -178,6 +179,16 @@ watch(job, (action, _, onCleanup) => {
     onCleanup(() => clearInterval(timer))
 }, { flush: 'post' })
 
+const errorMessage = (cause: unknown) => {
+    if (cause instanceof PreviewError) {
+        return cause.message
+    }
+    if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'ERR_AI_TOKEN_LIMIT') {
+        return 'Use a shorter description. CLIP accepts up to 77 tokens.'
+    }
+    return 'Could not finish. Check the images, model downloads and available memory, then try again.'
+}
+
 const run = async (action: Job, label: string, task: (signal: AbortSignal) => Promise<void>, initial = false) => {
     if (busy.value) {
         return
@@ -203,15 +214,7 @@ const run = async (action: Job, label: string, task: (signal: AbortSignal) => Pr
         else if (action === 'search') {
             gallery?.unload()
         }
-        if (cause instanceof PreviewError) {
-            error.value = cause.message
-        }
-        else if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'ERR_AI_TOKEN_LIMIT') {
-            error.value = 'Use a shorter description. CLIP accepts up to 77 tokens.'
-        }
-        else {
-            error.value = 'Could not finish. Check the images, model downloads and available memory, then try again.'
-        }
+        error.value = errorMessage(cause)
     }
     if (signal.aborted) {
         return
@@ -362,7 +365,7 @@ const clearAll = async () => {
                         </span>
                     </VvRadio>
                 </div>
-                <div v-if="fit === 'contain'" class="mt-sm" role="group" aria-labelledby="padding-label">
+                <fieldset v-if="fit === 'contain'" class="min-w-0 mt-sm" aria-labelledby="padding-label">
                     <div class="flex items-center flex-wrap gap-sm">
                         <label id="padding-label" class="text-14 font-semibold" for="padding-color">Padding color</label>
                         <div class="flex items-center gap-sm">
@@ -389,10 +392,10 @@ const clearAll = async () => {
                         </div>
                         <VvButton v-if="hexDraft !== undefined" type="button" :label="`Keep ${background}`" modifiers="secondary" :disabled="busy" @click="keepPadding" />
                     </div>
-                    <p v-if="hexDraft !== undefined" id="padding-error" role="status" class="text-14 text-danger-readable mt-xs">
+                    <output v-if="hexDraft !== undefined" id="padding-error" class="block text-14 text-danger-readable mt-xs">
                         Enter six hex digits or keep {{ background }}.
-                    </p>
-                </div>
+                    </output>
+                </fieldset>
                 <p class="text-word-2 text-14 mt-sm">
                     Changing framing or color clears the index, not your images.
                 </p>
@@ -407,7 +410,7 @@ const clearAll = async () => {
             </div>
             <div v-if="job === 'build' || job === 'search'" ref="activity" class="flex flex-col gap-xs text-14">
                 <div class="flex items-center justify-between gap-sm">
-                    <span role="status">{{ status }}</span>
+                    <output>{{ status }}</output>
                     <span aria-hidden="true">{{ seconds }} s</span>
                 </div>
                 <VvProgress :label="status" :value="fraction" :max="1" />
