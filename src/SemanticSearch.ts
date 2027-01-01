@@ -5,6 +5,7 @@ import { IndexCache } from './indexCache.js'
 import { InvalidIndexError, restoreIndex, serializeIndex } from './indexSnapshot.js'
 import { KeywordIndex } from './keywordIndex.js'
 import { normalizeQuery, project, topMatches, validateRanking } from './searchRecords.js'
+import { abortable, combinedSignal, similarity, unitVector } from './searchVectors.js'
 import { MAX_EMBEDDING_BATCH_SIZE } from './types/embedding.js'
 
 export type SearchId = string | number
@@ -67,56 +68,6 @@ const reuse = <T>(rows: Row<T>[], entries: Entry<T>[]) => {
         const previous = byId.get(id)
         return previous?.text === text ? previous.vector : undefined
     })
-}
-
-const unitVector = (vector: Float32Array, dimensions?: number) => {
-    if (!(vector instanceof Float32Array)) {
-        throw new TypeError('Expected Float32Array embeddings')
-    }
-    if (!vector.length || (dimensions !== undefined && dimensions !== vector.length)) {
-        throw new RangeError('Inconsistent embedding dimensions')
-    }
-    let squared = 0
-    for (const value of vector) {
-        squared += value * value
-    }
-    if (!Number.isFinite(squared) || !squared) {
-        throw new RangeError('Embeddings must be finite and non-zero')
-    }
-    const norm = Math.sqrt(squared)
-    return vector.map(value => value / norm)
-}
-
-const similarity = (a: Float32Array, b: Float32Array) => {
-    let dot = 0
-    for (let i = 0; i < a.length; i++) {
-        dot += a[i] * b[i]
-    }
-    return Math.max(-1, Math.min(1, dot))
-}
-
-const combinedSignal = (controller: AbortController, signal?: AbortSignal) => signal
-    ? AbortSignal.any([controller.signal, signal])
-    : controller.signal
-
-// Custom encoders and progress callbacks may ignore cancellation or abort synchronously.
-const abortable = async <T>(pending: Promise<T>, signal: AbortSignal) => {
-    let abort: () => void
-    const cancelled = new Promise<never>((_, reject) => {
-        abort = () => reject(signal.reason)
-        if (signal.aborted) {
-            abort()
-        }
-        else {
-            signal.addEventListener('abort', abort, { once: true })
-        }
-    })
-    try {
-        return await Promise.race([cancelled, pending])
-    }
-    finally {
-        signal.removeEventListener('abort', abort!)
-    }
 }
 
 /** Build a reusable keyword-only search without creating an embedding model. */

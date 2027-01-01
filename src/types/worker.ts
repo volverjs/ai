@@ -37,7 +37,7 @@ export type WorkerInitiateEvent = {
 export type WorkerErrorEvent = {
     status: WorkerStatus.Error
     error: Error
-    code?: ImageErrorCode
+    code?: ImageErrorCode | 'ERR_AI_TOKEN_LIMIT'
     key?: string
 }
 

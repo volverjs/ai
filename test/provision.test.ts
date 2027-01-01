@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { pdfAsset } from '../src/documents/asset'
-import { models } from '../src/models'
+import { clipInfo, clipModel, models } from '../src/models'
+import * as assets from '../src/node/assets'
 import { provision, verifyInstalled } from '../src/node/provision'
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -47,6 +48,43 @@ it('discovers pinned installations offline and reports partial OCR installations
     expect(fetchAsset).not.toHaveBeenCalled()
 })
 
+it('routes both optional CLIP towers to the pinned repository and fails closed on partial metadata', async () => {
+    const model = 'Xenova/clip-vit-base-patch32'
+    const path = `${model}/resolve/${models[model].revision}`
+    fetchAsset.mockImplementation(() => new Response('invalid'))
+    for (const id of ['clip-vision', 'clip-text']) {
+        await expect(provision('install', id, root)).rejects.toThrow('digest')
+        expect(fetchAsset.mock.lastCall?.[0].href).toBe(`https://huggingface.co/${path}/config.json`)
+    }
+    await copyFile(runtime, join(root, pdfAsset.file))
+    await expect(verifyInstalled(root)).rejects.toThrow('Missing local CLIP')
+    await writeFile(join(root, path, 'config.json'), '{}')
+    await expect(provision('install', 'clip-text', root)).rejects.toThrow('config.json')
+    expect(fetchAsset).toHaveBeenCalledTimes(2)
+})
+
+it.each(['tokenizer.json', 'tokenizer_config.json'])('does not overlook a partial CLIP text install with %s beside a verified vision model', async (file) => {
+    const folder = join(root, clipModel, 'resolve', models[clipModel].revision)
+    await mkdir(join(folder, 'onnx'), { recursive: true })
+    await writeFile(join(folder, 'onnx/vision_model_quantized.onnx'), '')
+    const check = vi.spyOn(assets, 'verifiedDirectory').mockImplementation(async (_, id) => {
+        if (id !== 'clip-vision') {
+            throw new Error('Missing text weights')
+        }
+        return folder
+    })
+    try {
+        expect(await verifyInstalled(root)).toEqual(['clip-vision'])
+        await writeFile(join(folder, file), '')
+        await expect(verifyInstalled(root)).rejects.toThrow()
+        await provision('verify', 'clip-vision', root)
+        expect(fetchAsset).not.toHaveBeenCalled()
+    }
+    finally {
+        check.mockRestore()
+    }
+})
+
 it('detects missing hard link support before transferring an asset', async () => {
     vi.mocked(link).mockRejectedValueOnce(new Error('No hard links'))
     fetchAsset.mockImplementation(() => new Response('unwanted download'))
@@ -87,6 +125,7 @@ it('verifies the winner of concurrent installs and leaves only a private complet
 })
 
 it('rejects unknown IDs, linked subdirectories and missing files without fetching', async () => {
+    await expect(provision('install', undefined as never, root)).rejects.toThrow('Unknown model')
     for (const id of ['__proto__', 'Xenova/nllb-200-distilled-600M', '../model', 'https://example.org']) {
         await expect(provision('install', id, root)).rejects.toThrow('Unknown model')
     }
@@ -107,6 +146,7 @@ it('rejects a linked model root even with trailing separators or a dot', async (
         await expect(provision('install', 'pdfium', path)).rejects.toThrow('Invalid model root')
         await expect(provision('verify', 'pdfium', path)).rejects.toThrow('Invalid model root')
         await expect(verifyInstalled(path)).rejects.toThrow('Invalid model root')
+        await expect(assets.verifiedDirectory(path, 'clip-vision', clipInfo('clip-vision'))).rejects.toThrow('Invalid model root')
     }
     expect(fetchAsset).not.toHaveBeenCalled()
 })

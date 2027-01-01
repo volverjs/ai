@@ -34,20 +34,25 @@ export const validateRanking = ({ topK = 5, minScore = -1, semanticWeight = DEFA
 export type Selection<T> = { id: keyof T & string, fields: readonly (keyof T & string)[] }
 export type Row<T> = { id: SearchId, item: T, text: string }
 
+export const recordId = <T extends object>(item: T, id: keyof T & string, ids: Set<SearchId>, index: number) => {
+    const key = Object.hasOwn(item, id) ? item[id] : undefined
+    if (!((typeof key === 'string' && key.trim()) || (typeof key === 'number' && Number.isFinite(key)))) {
+        throw new TypeError(`Invalid ID at row ${index + 1}`)
+    }
+    if (ids.has(key)) {
+        throw new TypeError(`Duplicate ID at row ${index + 1}`)
+    }
+    ids.add(key)
+    return key
+}
+
 export const project = <T extends object>(items: readonly T[], { id, fields }: Selection<T>): Row<T>[] => {
     if (!fields.length || new Set(fields).size !== fields.length) {
         throw new TypeError('Select at least one field, without duplicates')
     }
     const ids = new Set<SearchId>()
     return items.map((item, index) => {
-        const key = Object.hasOwn(item, id) ? item[id] : undefined
-        if (!((typeof key === 'string' && key.trim()) || (typeof key === 'number' && Number.isFinite(key)))) {
-            throw new TypeError(`Invalid ID at row ${index + 1}`)
-        }
-        if (ids.has(key)) {
-            throw new TypeError(`Duplicate ID at row ${index + 1}`)
-        }
-        ids.add(key)
+        const key = recordId(item, id, ids, index)
         const text = fields.map((field) => {
             const value = Object.hasOwn(item, field) ? item[field] : null
             if (value == null) {

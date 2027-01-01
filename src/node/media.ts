@@ -5,7 +5,7 @@ import type { Result } from './protocol.js'
 import type { RuntimeOptions } from './runtime.js'
 import { Buffer } from 'node:buffer'
 import { isFloat32Array, isUint8Array } from 'node:util/types'
-import { checkImageBytes, InvalidImageType } from '../imageErrors.js'
+import { checkImageBytes, imageType, InvalidImageType } from '../imageErrors.js'
 import { checkLength, checkSamples, transcriptionLanguage } from '../speech.js'
 import { MAX_AUDIO_BYTES } from '../types/transcription.js'
 import { ModelRuntime } from './runtime.js'
@@ -16,9 +16,6 @@ export type OcrRequest = { signal?: AbortSignal, layout?: OcrLayout, rotation?: 
 export type TranscriptionOptions = RuntimeOptions & { model: NodeTranscriptionModel }
 export type TranscriptionRequest = { language: string, signal?: AbortSignal }
 export type TranscriptionInput = Uint8Array | Float32Array
-
-const png = Buffer.from('89504e470d0a1a0a', 'hex')
-const jpeg = Buffer.from('ffd8ff', 'hex')
 
 export const checkImage = (source: Uint8Array) => {
     if (!isUint8Array(source)) {
@@ -32,11 +29,8 @@ export const checkImage = (source: Uint8Array) => {
 
 export const copyImage = (source: Uint8Array) => {
     const bytes = Buffer.from(source)
-    if (bytes.subarray(0, 8).equals(png) || bytes.subarray(0, 3).equals(jpeg)
-        || (bytes.toString('latin1', 0, 4) === 'RIFF' && bytes.toString('latin1', 8, 12) === 'WEBP')) {
-        return bytes
-    }
-    throw new InvalidImageType('Provide a PNG, JPEG or WebP image')
+    imageType(bytes)
+    return bytes
 }
 
 export class Ocr extends ModelRuntime {

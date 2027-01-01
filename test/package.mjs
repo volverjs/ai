@@ -146,6 +146,20 @@ for await (const { index, output } of remover.predictBatch([local, '/sample.jpg'
 }
 // @ts-expect-error A batch must never bind a canvas.
 remover.predictBatch([image], { canvas: document.createElement('canvas') })
+import { ImageEmbedding, ImageSearch, type ImageFit } from '@volverjs/ai'
+const vision = new ImageEmbedding({ device: 'wasm', fit: 'contain', background: '#ffffff' })
+const framing: ImageFit = vision.fit
+// @ts-expect-error Cover crops the input and has no margins.
+new ImageEmbedding({ fit: 'cover', background: '#ffffff' })
+const visual = new ImageSearch<{ id: number, image: Blob }>(vision)
+await visual.index([{ id: 1, image }], { id: 'id', image: 'image' })
+const similar: Blob = (await visual.search('blue coat'))[0].item.image
+const projection: Float32Array = (await vision.embedImage(image)).output
+// @ts-expect-error Image inputs never fetch remote URLs.
+vision.embedImage('https://example.invalid/image.jpg')
+// @ts-expect-error Text embeddings are not visual projections.
+new ImageSearch(encoder)
+vision.terminate()
 const revision: string = models['Xenova/modnet'].revision`
 writeFileSync(entry, core)
 check()
@@ -193,7 +207,7 @@ const url: string | undefined = cutouts.predict(ref('blob:local'), { refineEdges
 const batch: AsyncIterable<{ index: number, output: Blob }> = cutouts.predictBatch([image], { refineEdges: true })`)
 check()
 const precompile = process.argv[2] === '--browser' && process.argv[4] === '--precompile'
-writeFileSync(join(app, 'index.html'), `<!doctype html><meta charset="utf-8"><button id="recovery">Test interrupted loading first</button> <button id="native">Test native</button> <button id="detect">Detect and translate</button> <label>English speech <input type="file" accept="audio/*" id="audio"></label> <button id="transcribe">Test transcription</button> <button id="wasm">Test WASM</button> <button id="webgpu">Test GPU</button> <button id="concurrent">Test concurrent canvas</button> <button id="ocr">Test OCR</button> <label>Local PDF <input id="document" type="file" accept="application/pdf"></label> <button id="pdf">Test PDF</button> <button id="semantic">Test semantic search</button> <button id="bench100">Benchmark 100</button> <button id="bench1000">Benchmark 1000</button> <button id="bench10000">Benchmark 10000</button> <button id="restore">Test IndexedDB 10000</button> ${precompile ? '<button id="precompiled">Test precompiled index</button>' : ''}<output></output><pre></pre><script type="module" src="/browser.mjs"></script>`)
+writeFileSync(join(app, 'index.html'), `<!doctype html><meta charset="utf-8"><button id="recovery">Test interrupted loading first</button> <button id="native">Test native</button> <button id="detect">Detect and translate</button> <label>English speech <input type="file" accept="audio/*" id="audio"></label> <button id="transcribe">Test transcription</button> <button id="wasm">Test WASM</button> <button id="webgpu">Test GPU</button> <button id="concurrent">Test concurrent canvas</button> <button id="ocr">Test OCR</button> <label>Local PDF <input id="document" type="file" accept="application/pdf"></label> <button id="pdf">Test PDF</button> <button id="semantic">Test semantic search</button> <button id="visual">Test visual search</button> <button id="bench100">Benchmark 100</button> <button id="bench1000">Benchmark 1000</button> <button id="bench10000">Benchmark 10000</button> <button id="restore">Test IndexedDB 10000</button> ${precompile ? '<button id="precompiled">Test precompiled index</button>' : ''}<output></output><pre></pre><script type="module" src="/browser.mjs"></script>`)
 writeFileSync(join(app, 'browser.mjs'), readFileSync(new URL('./browser.mjs', import.meta.url)))
 writeFileSync(join(app, 'search-sample.json'), readFileSync(new URL('./fixtures/search-sample.json', import.meta.url)))
 writeFileSync(join(app, 'search-catalog.json'), readFileSync(new URL('./fixtures/search-catalog.json', import.meta.url)))
@@ -201,7 +215,7 @@ writeFileSync(join(app, 'searchBenchmark.mjs'), readFileSync(new URL('./searchBe
 await build({ root: app, configFile: false, logLevel: 'warn' })
 const output = join(app, 'dist')
 const assets = readdirSync(join(output, 'assets'))
-for (const name of ['translator', 'removeBackground', 'embedding', 'languageDetector', 'transcription', 'ocr', 'documentScan', 'pdf']) {
+for (const name of ['translator', 'removeBackground', 'embedding', 'imageEmbedding', 'languageDetector', 'transcription', 'ocr', 'documentScan', 'pdf']) {
     const worker = assets.find(file => file.startsWith(`${name}-`) && file.endsWith('.js'))
     assert(worker, `Missing ${name} worker`)
     assert(statSync(join(output, 'assets', worker)).size < 2_000_000, 'Unexpected inline model or WASM binary')
@@ -264,6 +278,20 @@ new Translator({ from: 'en', to: 'it' })
 new Translator({ model: 'Xenova/nllb-200-distilled-600M' })
 // @ts-expect-error Browser-native detection is unavailable in Node.
 new LanguageDetector({ provider: 'native' })
+import { ImageEmbedding, ImageSearch, type ImageFit } from '@volverjs/ai/node'
+const vision = new ImageEmbedding({ modelPath: './models', fit: 'contain' })
+const framing: ImageFit = vision.fit
+// @ts-expect-error Stretching is not a supported framing mode.
+new ImageEmbedding({ fit: 'stretch' })
+const visual = new ImageSearch<{ id: number, image: Buffer, hash: string }>(vision)
+await visual.index([], { id: 'id', image: 'image', fingerprint: 'hash' })
+const projection: Float32Array = (await vision.embedText('blue coat')).output
+const similar: Buffer = (await visual.search(Buffer.alloc(12)))[0].item.image
+// @ts-expect-error Never treat a server path as an input image.
+vision.embedImage('image.png')
+// @ts-expect-error Node has no model download progress.
+visual.search('blue coat', { onProgress: () => {} })
+await vision.terminate()
 const embeddingModel: NodeEmbeddingModel = 'Xenova/all-MiniLM-L6-v2'
 const encoder = new Embedding({ model: embeddingModel, modelPath: './models' })
 const vector: Float32Array = (await encoder.embed(['hello'], { signal: AbortSignal.timeout(1000) })).output[0]
@@ -319,10 +347,25 @@ remover.predict('photo.jpg')
 new RemoveBackground({ device: 'webgpu' })
 await remover.terminate()`)
 run('tsc', ['--ignoreConfig', '--strict', '--module', 'nodenext', '--lib', 'es2023', '--types', 'node', '--typeRoots', join(deps, '@types'), '--target', 'es2022', '--noEmit', entry])
-for (const name of ['sharp', '@huggingface/transformers']) {
+const linkPeer = (name) => {
     mkdirSync(join(deps, name, '..'), { recursive: true })
     symlinkSync(realpathSync(join('node_modules', name)), join(deps, name), 'junction')
 }
+linkPeer('@huggingface/transformers')
+if (process.argv[2] === '--visual') {
+    assert(process.argv[3], 'Pass the root of a pinned local model mirror')
+    const textOnly = join(app, 'visual-text.mjs')
+    writeFileSync(textOnly, `import assert from 'node:assert/strict'
+import { ImageEmbedding } from '@volverjs/ai/node'
+const encoder = new ImageEmbedding({ modelPath: process.argv[2] })
+try {
+    assert.equal((await encoder.embedText('a red circle')).output.length, 512)
+    assert(encoder.textReady && !encoder.visionReady)
+} finally { await encoder.terminate() }`)
+    run(process.execPath, [textOnly, resolve(process.argv[3])])
+    console.log('PASS: text-only CLIP inference without a direct Sharp peer')
+}
+linkPeer('sharp')
 run(process.execPath, [smoke, 'peers'])
 console.log('PASS: Node-only types, optional native peers and offline failure without model files')
 const native = join(app, 'native.mjs')
@@ -331,6 +374,7 @@ run(process.execPath, [native])
 const nodeTest = new Map([
     ['--node', 'node.mjs'],
     ['--node-search', 'node-search.mjs'],
+    ['--visual', 'visual.mjs'],
     ['--node-language', 'node-language.mjs'],
     ['--node-media', 'node-media.mjs'],
 ]).get(process.argv[2])
@@ -389,7 +433,7 @@ if (process.argv[2] === '--browser') {
         let file = join(output, path)
         if (path.startsWith('/models/')) {
             const visionAsset = path === '/models/pdfium.wasm' || /^\/models\/ocr\/(?:tesseract-core-lstm\.wasm|(?:ita|eng)\.traineddata\.gz)$/.test(path)
-            if (!visionAsset && !/^\/models\/Xenova\/(?:modnet|opus-mt-en-it|paraphrase-multilingual-MiniLM-L12-v2|whisper-tiny)\/resolve\/[a-f0-9]{40}\/(?:onnx\/)?[\w-]+\.(?:json|onnx)$/.test(path)) {
+            if (!visionAsset && !/^\/models\/Xenova\/(?:modnet|opus-mt-en-it|paraphrase-multilingual-MiniLM-L12-v2|whisper-tiny|clip-vit-base-patch32)\/resolve\/[a-f0-9]{40}\/(?:onnx\/)?[\w-]+\.(?:json|onnx)$/.test(path)) {
                 res.writeHead(400).end()
                 return
             }

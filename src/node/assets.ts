@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat, readdir, realpath } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 const images = {
     'Xenova/modnet': {
@@ -62,7 +62,21 @@ const speech = {
     },
 }
 
-export const manifests = { ...images, ...embeddings, ...translations, ...speech }
+const clipConfig = '493ef57ff783e42d1530c91b53469b7fdf8db8a9c1408e86998fcb7899a4f495'
+const visual = {
+    'clip-vision': {
+        'config.json': clipConfig,
+        'onnx/vision_model_quantized.onnx': '583fd1110a514667812fee7d684952aaf82a99b959760c8d7dca7e0ab9839299',
+    },
+    'clip-text': {
+        'config.json': clipConfig,
+        'tokenizer.json': 'f7f3b7af117d467b58374797691a6438d3e6b9e9cef800dfd5dced7f697a90cd',
+        'tokenizer_config.json': '60ba2912bc6344c94bc16bbdec27fa1209409167b6f2fdf3cfe9e65462ea3967',
+        'onnx/text_model_quantized.onnx': '73baab855d406190da9faa498cfedf65f15cf309f4cc7385b7b032e6d08e5c3a',
+    },
+}
+
+export const manifests = { ...images, ...embeddings, ...translations, ...speech, ...visual }
 export type NodeModel = keyof typeof manifests
 export type NodeTranscriptionModel = keyof typeof speech
 export type NodeImageModel = keyof typeof images
@@ -74,7 +88,7 @@ export const isNodeEmbeddingModel = (id: unknown): id is NodeEmbeddingModel => t
 
 export const isNodeTranslationModel = (id: unknown): id is NodeTranslationModel => typeof id === 'string' && Object.hasOwn(translations, id)
 
-const metadataLimits = new Map([['tokenizer.json', 17_082_913], ['tokenizer_config.json', 282_683]])
+const metadataLimits = new Map([['config.json', 4524], ['tokenizer.json', 17_082_913], ['tokenizer_config.json', 282_683]])
 export const assetLimit = (name: string, remaining: number) => name.endsWith('.onnx') ? remaining : metadataLimits.get(name) ?? 4096
 
 export const verifyFile = async (directory: string, name: string, digest: string, limit: number) => {
@@ -93,8 +107,17 @@ export const verifyFile = async (directory: string, name: string, digest: string
     return info.size
 }
 
-export const verifiedDirectory = async (mirror: string, id: NodeModel, model: { revision: string, weightsBytes: number }) => {
-    const directory = join(await realpath(mirror), id, 'resolve', model.revision)
+export const verifiedRoot = async (mirror: string) => {
+    // A trailing separator makes lstat follow the final symbolic link.
+    const path = resolve(mirror)
+    if (!(await lstat(path)).isDirectory()) {
+        throw new TypeError('Invalid model root')
+    }
+    return realpath(path)
+}
+
+export const verifiedDirectory = async (mirror: string, id: NodeModel, model: { revision: string, weightsBytes: number, repository?: string }) => {
+    const directory = join(await verifiedRoot(mirror), model.repository ?? id, 'resolve', model.revision)
     if (await realpath(directory) !== directory) {
         throw new Error('Invalid model file directory')
     }

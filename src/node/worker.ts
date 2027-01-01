@@ -1,3 +1,4 @@
+import type { load as loadVisual } from './clip.js'
 import type { load as loadImage } from './cutout.js'
 import type { load as loadEncoder } from './encode.js'
 import type { load as loadOcr } from './ocr.js'
@@ -6,9 +7,11 @@ import type { load as loadSpeech } from './transcribe.js'
 import type { load as loadTranslation } from './translate.js'
 import process from 'node:process'
 import { ImageInputError } from '../imageErrors.js'
+import { ClipTokenLimit } from '../visual.js'
 import { isNodeEmbeddingModel, isNodeImageModel, isNodeTranslationModel } from './assets.js'
 import { GuideMaskError, TranslationLimitError } from './protocol.js'
 
+let visual: Awaited<ReturnType<typeof loadVisual>>
 let predict: Awaited<ReturnType<typeof loadImage>>
 let embed: Awaited<ReturnType<typeof loadEncoder>>
 let translate: Awaited<ReturnType<typeof loadTranslation>>
@@ -18,6 +21,9 @@ let active: { key: string, controller: AbortController } | undefined
 const send = (reply: Reply) => process.send?.(reply)
 
 const missingDependency = (model: string) => {
+    if (model === 'clip-vision') {
+        return 'Install @huggingface/transformers and sharp for Node visual search'
+    }
     if (model.startsWith('ocr:')) {
         return 'Install sharp for Node OCR'
     }
@@ -35,6 +41,9 @@ const init = async ({ model, modelPath }: Extract<Command, { action: 'init' }>) 
         else if (model === 'ocr:it' || model === 'ocr:en') {
             recognize = await (await import('./ocr.js')).load(modelPath, model === 'ocr:it' ? 'it' : 'en')
         }
+        else if (model === 'clip-vision' || model === 'clip-text') {
+            visual = await (await import('./clip.js')).load(modelPath, model)
+        }
         else if (model === 'Xenova/whisper-tiny') {
             transcribe = await (await import('./transcribe.js')).load(modelPath)
         }
@@ -48,11 +57,13 @@ const init = async ({ model, modelPath }: Extract<Command, { action: 'init' }>) 
         const message = missing
             ? missingDependency(model)
             : 'Cannot load the local model. Check modelPath, pinned files and native dependencies.'
-        send({ status: 'error', message })
+        const hint = !missing && model.startsWith('clip-') ? ` Verify the ${model} installation.` : ''
+        send({ status: 'error', message: message + hint })
     }
 }
 
 const errors = {
+    visual: 'Cannot compute a visual embedding.',
     predict: 'Cannot process the image.',
     embed: 'Cannot compute embeddings.',
     translate: 'Cannot translate the supplied text.',
@@ -62,6 +73,7 @@ const errors = {
 
 const run = (command: Inference, signal: AbortSignal) => {
     switch (command.action) {
+        case 'visual': return visual(command, signal)
         case 'predict': return predict(command, signal)
         case 'embed': return embed(command.texts)
         case 'translate': return translate(command.texts, signal)
@@ -95,7 +107,7 @@ process.on('message', async (command: Command) => {
             // A trapped WASM instance is not safe to reuse. An unkeyed error retires this child.
             send({ status: 'error', message: 'OCR engine stopped unexpectedly' })
         }
-        else if (error instanceof ImageInputError || error instanceof GuideMaskError) {
+        else if (error instanceof ImageInputError || error instanceof GuideMaskError || error instanceof ClipTokenLimit) {
             send({ status: 'error', key, code: error.code, message: error.message })
         }
         else if (error instanceof TranslationLimitError) {

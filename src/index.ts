@@ -1,6 +1,7 @@
 export * from './camera'
 export * from './Embedding'
 export { createGlossary } from './glossary'
+export * from './ImageEmbedding'
 export type { ImageErrorCode } from './imageErrors'
 export { type IndexData, InvalidIndexError } from './indexSnapshot'
 export * from './LanguageDetector'
