@@ -176,12 +176,12 @@ Experimental in 0.9.0. `ImageEmbedding` projects a local image or a short Englis
 ```typescript
 import { ImageEmbedding, ImageSearch } from '@volverjs/ai'
 
-async function findSimilar(files: File[], reference: Blob) {
+async function findSimilar(files: File[], query: Blob | string) {
     const encoder = new ImageEmbedding({ fit: 'contain', background: '#ffffff' })
     const search = new ImageSearch<{ id: number, photo: File }>(encoder)
     try {
         await search.index(files.map((photo, id) => ({ id, photo })), { id: 'id', image: 'photo' })
-        return await search.search(reference, { topK: 5 })
+        return await search.search(query, { topK: 5 })
     }
     finally {
         encoder.terminate()
@@ -191,7 +191,7 @@ async function findSimilar(files: File[], reference: Blob) {
 
 `cover` (default) crops the center square. `contain` preserves the full frame and fills the margins with `background` (a six-digit hex color, white by default). Transparent source pixels stay on neutral gray. Use the same fit and padding when building and importing an index, even for text-only queries. Compare both options in **Examples > Visual search**. See the [product photo benchmark](test/VISUAL_SEARCH.md) for the trade-offs.
 
-Call `search.search('a blue triangle on a white background')` for an English query. Ask before downloading the vision weights (89.1 MB), text weights (64.5 MB), tokenizer and WebAssembly runtime. In Node use `@volverjs/ai/node`, a trusted local mirror and encoded bytes instead of Blobs. See the [guide](docs/contents/visual-search.md) for portable indexes, limitations and the [regression checks](test/RELEASE.md#090-visual-search-experiment). The [upstream model card](https://huggingface.co/openai/clip-vit-base-patch32) describes a research model and lists deployment, surveillance and facial recognition as out of scope.
+Pass a local image to `findSimilar(files, photo)` or use an English description such as `findSimilar(files, 'a blue triangle on a white background')`. Ask before downloading the vision weights (89.1 MB), text weights (64.5 MB), tokenizer and WebAssembly runtime. In Node use `@volverjs/ai/node`, a trusted local mirror and encoded bytes instead of Blobs. See the [guide](docs/contents/visual-search.md) for portable indexes, limitations and the [regression checks](test/RELEASE.md#090-visual-search-experiment). The [upstream model card](https://huggingface.co/openai/clip-vit-base-patch32) describes a research model and lists deployment, surveillance and facial recognition as out of scope.
 
 ## Embeddings and search in Node.js
 
