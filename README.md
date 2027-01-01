@@ -35,6 +35,7 @@ Volver AI scans documents, reads printed text, removes image backgrounds, detect
 - [Cancellation and cleanup](#cancellation-and-cleanup)
 - [Roadmap](#roadmap)
 - [Semantic search](#semantic-search)
+- [Visual search](#visual-search)
 - [Embeddings and search in Node.js](#embeddings-and-search-in-nodejs)
 - [Language detection](#language-detection)
 - [Translation and language detection in Node.js](#translation-and-language-detection-in-nodejs)
@@ -167,6 +168,30 @@ By default `queryNormalization: 'auto'` handles keyboard capitalization and extr
 Call `index` again with the complete collection, or pass only changed records to `await index.update({ upsert: changed, remove: deletedIds })`. Both reuse unchanged vectors. `index.indexStats` reports how many records were encoded or reused. `await index.exportIndex()` produces a portable binary file. Use `await index.importIndex(bytes, records, { id: 'id', fields: ['title'] })` to load it without document inference. The file contains fingerprints and vectors, not the original records. Treat it as sensitive.
 
 A failed or cancelled rebuild keeps the previous index intact. The default index is memory-only. Pass `{ cacheKey: 'help-articles' }` as the second constructor argument to opt into IndexedDB and call `await index.clearCache()` to delete the snapshot. Vue applications can use `useEmbedding` and `useSemanticSearch` from `@volverjs/ai/vue`. See [the API guide](docs/contents/semantic-search.md) for cancellation, scoring and ownership. Run `pnpm dev:docs` and open **Examples > Semantic search** to compare the rankings on a local JSON or CSV file.
+
+## Visual search
+
+Experimental in 0.9.0. `ImageEmbedding` projects a local image or a short English description into the same 512-dimensional CLIP space. `ImageSearch` ranks an image catalog by cosine similarity, without reading filenames or captions. Image and text models load separately on first use. Neither is required for ordinary text search or background removal.
+
+```typescript
+import { ImageEmbedding, ImageSearch } from '@volverjs/ai'
+
+async function findSimilar(files: File[], reference: Blob) {
+    const encoder = new ImageEmbedding({ fit: 'contain', background: '#ffffff' })
+    const search = new ImageSearch<{ id: number, photo: File }>(encoder)
+    try {
+        await search.index(files.map((photo, id) => ({ id, photo })), { id: 'id', image: 'photo' })
+        return await search.search(reference, { topK: 5 })
+    }
+    finally {
+        encoder.terminate()
+    }
+}
+```
+
+`cover` (default) crops the center square. `contain` preserves the full frame and fills the margins with `background` (a six-digit hex color, white by default). Transparent source pixels stay on neutral gray. Use the same fit and padding when building and importing an index, even for text-only queries. Compare both options in **Examples > Visual search**. See the [product photo benchmark](test/VISUAL_SEARCH.md) for the trade-offs.
+
+Call `search.search('a blue triangle on a white background')` for an English query. Ask before downloading the vision weights (89.1 MB), text weights (64.5 MB), tokenizer and WebAssembly runtime. In Node use `@volverjs/ai/node`, a trusted local mirror and encoded bytes instead of Blobs. See the [guide](docs/contents/visual-search.md) for portable indexes, limitations and the [regression checks](test/RELEASE.md#090-visual-search-experiment). The [upstream model card](https://huggingface.co/openai/clip-vit-base-patch32) describes a research model and lists deployment, surveillance and facial recognition as out of scope.
 
 ## Embeddings and search in Node.js
 
@@ -815,6 +840,7 @@ Changing from 0.0.x:
 | [Xenova/whisper-tiny](https://huggingface.co/Xenova/whisper-tiny) | Multilingual transcription | 40.9 MB | WASM, q8 | Apache 2.0 |
 | [Xenova/paraphrase-multilingual-MiniLM-L12-v2](https://huggingface.co/Xenova/paraphrase-multilingual-MiniLM-L12-v2) | Multilingual search | 118.3 MB | WASM, q8 | [Apache 2.0 upstream](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2) |
 | [Xenova/all-MiniLM-L6-v2](https://huggingface.co/Xenova/all-MiniLM-L6-v2) | English search | 23.0 MB | WASM, q8 | Apache 2.0 |
+| [Xenova/clip-vit-base-patch32](https://huggingface.co/Xenova/clip-vit-base-patch32) | Experimental visual search | 89.1 MB vision, 64.5 MB text | WASM, q8 | MIT conversion, [upstream research limitations](https://huggingface.co/openai/clip-vit-base-patch32) |
 | [Xenova/modnet](https://huggingface.co/Xenova/modnet) | Human portraits | 25.9 MB | WebGPU or WASM, fp32 | Apache 2.0 |
 | [BritishWerewolf/U-2-Netp](https://huggingface.co/BritishWerewolf/U-2-Netp) | Single foreground subjects | 4.6 MB | WASM, fp32 | Apache 2.0 |
 | [briaai/RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) | General subjects | 176.2 MB | WebGPU or WASM, fp32 | BRIA commercial agreement required for commercial use |
@@ -951,7 +977,10 @@ See [GitHub Releases](https://github.com/volverjs/ai/releases) for published ver
 
 ### 0.9.0: Multimodal experiments
 
-- [ ] Evaluate image similarity, text-to-image retrieval, captioning and longer speech workflows against real use cases, memory budgets and model terms. These are experiments, not promised stable APIs.
+- [x] Add experimental [visual search](docs/contents/visual-search.md) with separate image and text encoders, strict portable snapshots and a synthetic retrieval check.
+- [x] [Benchmark visual search on product photographs](test/VISUAL_SEARCH.md) with external labels, alternate views, image transformations and a second set of product queries.
+- [ ] Measure relevance on user-taken photos, download size and peak memory in desktop and mobile browsers before recommending a catalog size.
+- [ ] Evaluate captioning and longer speech workflows against real use cases, memory budgets and model terms. These are experiments, not promised stable APIs.
 - [ ] Benchmark optional instance segmentation on multiple subjects using independent masks, including failure cases and peak memory. Do not require another model for ordinary cutouts.
 
 ### 1.0.0: Stable local APIs

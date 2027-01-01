@@ -60,6 +60,8 @@ For Transformers.js, the first call to `init()`, `translate()`, `predict()`, `em
 
 [Language detection](./#/translator) requires an explicit `init()` before `detect()`. [Recording audio](./#/transcription) requires microphone permission but does not load Whisper. You can compare [Vue I18n files](./#/examples/i18n) without a model.
 
+For the experimental [visual search](./#/visual-search), `embedImage()` and `embedText()` load separate CLIP weights on demand. A matching image index can be imported and queried by text without loading the vision weights.
+
 For [semantic search](./#/semantic-search), a new collection needs document embeddings. You can instead import a matching precompiled index and start with keyword queries without loading the model. Enable semantic or hybrid queries when the user opts in.
 
 ```typescript
