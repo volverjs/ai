@@ -1,3 +1,5 @@
+import { isUnitVector } from './searchVectors.js'
+
 type Row = { id: string | number, text: string }
 export type IndexData = ArrayBuffer | Uint8Array
 
@@ -55,13 +57,10 @@ export const serializeIndex = async (schema: string, entries: readonly (Row & { 
 
 const readVector = (view: DataView, start: number, width: number) => {
     const vector = new Float32Array(width)
-    let squared = 0
     for (let j = 0; j < width; j++) {
-        const value = view.getFloat32(start + j * 4, true)
-        squared += value * value
-        vector[j] = value
+        vector[j] = view.getFloat32(start + j * 4, true)
     }
-    if (!Number.isFinite(squared) || Math.abs(squared - 1) > 0.0001) {
+    if (!isUnitVector(vector)) {
         throw new InvalidIndexError('Expected finite unit vectors')
     }
     return vector

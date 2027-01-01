@@ -1,4 +1,17 @@
+export const clipModel = 'Xenova/clip-vit-base-patch32'
+
 export const models = {
+    [clipModel]: {
+        task: 'image-embedding',
+        revision: '6b7c523703ae26e39be4b03774966f8571c7f523',
+        license: 'MIT (conversion); see upstream CLIP research limitations',
+        weightsBytes: 89117001 + 64504507,
+        visionBytes: 89117001,
+        textBytes: 64504507,
+        dtype: 'q8',
+        devices: ['wasm'],
+        dimensions: 512,
+    },
     'Xenova/opus-mt-en-it': {
         task: 'translation',
         revision: '075406e3c8c2c30634d4a1bd8f00c21d9e162011',
@@ -78,6 +91,12 @@ export const models = {
         devices: ['webgpu', 'wasm'],
     },
 } as const
+
+export type ClipTower = 'clip-vision' | 'clip-text'
+export const clipInfo = (tower: ClipTower) => {
+    const model = models[clipModel]
+    return { repository: clipModel, revision: model.revision, weightsBytes: tower === 'clip-vision' ? model.visionBytes : model.textBytes }
+}
 
 export type ModelId = keyof typeof models
 type ModelsFor<Task extends (typeof models)[ModelId]['task']> = { [K in ModelId]: (typeof models)[K]['task'] extends Task ? K : never }[ModelId]

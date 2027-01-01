@@ -9,7 +9,7 @@ import process from 'node:process'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { embeddingIdentity, models } from '../src/models'
 import { verifiedDirectory } from '../src/node/assets'
-import { Embedding, LanguageDetector, MAX_AUDIO_BYTES, MAX_EMBEDDING_TEXT_BYTES, MAX_TRANSLATION_BYTES, Ocr, RemoveBackground, SemanticSearch, Transcription, Translator } from '../src/node/index'
+import { Embedding, ImageEmbedding, LanguageDetector, MAX_AUDIO_BYTES, MAX_EMBEDDING_TEXT_BYTES, MAX_TRANSLATION_BYTES, Ocr, RemoveBackground, SemanticSearch, Transcription, Translator } from '../src/node/index'
 
 const fork = vi.hoisted(() => vi.fn())
 vi.mock('node:child_process', () => ({ fork }))
@@ -73,6 +73,40 @@ it('disables ONNX POSIX telemetry before native initialization without changing 
         vi.unstubAllEnvs()
         await encoder.terminate()
     }
+})
+
+it('starts CLIP towers independently, copies bytes at admission, rejects malformed replies and cancels per key', async () => {
+    const encoder = new ImageEmbedding({ maxPending: 1, fit: 'contain', background: '#aA0033' })
+    const bytes = Buffer.from(image)
+    const controller = new AbortController()
+    try {
+        expect(children).toHaveLength(0)
+        const photo = encoder.embedImage(bytes, { signal: controller.signal })
+        bytes.fill(0)
+        expect(children).toHaveLength(1)
+        const [vision] = children
+        expect(vision.messages[0]).toMatchObject({ model: 'clip-vision' })
+        vision.reply(ready)
+        expect(vision.messages[1]).toMatchObject({ action: 'visual', input: image, padding: '#aa0033' })
+        controller.abort('stop')
+        await expect(photo).rejects.toBe('stop')
+        expect(vision.messages[2]).toMatchObject({ action: 'cancel' })
+        await expect(encoder.embedImage(image)).rejects.toMatchObject({ code: 'ERR_AI_BUSY' })
+        const text = encoder.embedText('red square')
+        const language = children[1]
+        expect(language.messages[0]).toMatchObject({ model: 'clip-text' })
+        language.reply(ready)
+        const command = language.messages[1]
+        if (command.action !== 'visual') {
+            throw new Error('Expected visual request')
+        }
+        language.reply({ status: 'result', key: command.key, output: unit() })
+        await expect(text).rejects.toThrow('dimensions')
+    }
+    finally {
+        await encoder.terminate()
+    }
+    expect(children.every(child => child.kill.mock.calls.length === 1)).toBe(true)
 })
 
 const whisper = 'Xenova/whisper-tiny'

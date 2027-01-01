@@ -186,3 +186,17 @@ All notable changes to this project will be documented in this file.
 - Extract dates, currency amounts, email addresses, international phone numbers and labelled identifiers from PDF text or OCR in browsers and Node.js. Each candidate links back to the original page and text range.
 - Choose date order, decimal separator and identifier labels. Review ambiguous values separately from format and ISBN-13 checks.
 - Highlight fields on the original page in the PDF playground, approve or reject individual candidates and download only approved fields as JSON.
+
+## 0.9.0 - 2027-01-01
+
+### Added
+
+- Try experimental `ImageEmbedding` and `ImageSearch` in browsers and Node.js. Rank a local collection by reference image or English description with independently loaded CLIP encoders.
+- Build a portable visual index on Node and search it from catalog metadata in the browser without loading the vision model for text queries. Install the two local models separately with `clip-vision` and `clip-text`.
+- Compare sample shapes or local images in the visual search playground. Results identify the reference image or description. A failed selection keeps the previous collection searchable. Downloads start only on request.
+- Preview and encode transparent images against neutral gray. Rebuild experimental white-background image indexes before importing them. Text indexes are unchanged.
+- Choose `fit: 'contain'` to keep the full image with configurable margins in browsers and Node. Compare framing in the playground. The default `cover` keeps the center crop and its existing snapshot identity.
+
+### Changed
+
+- Node model loaders that verify pinned Transformers.js files now reject a symbolic link as the model root, just like the CLI. Pass the real directory as `modelPath`.

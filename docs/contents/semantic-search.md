@@ -111,7 +111,7 @@ Use the separate `@volverjs/ai/node` entry in 0.5.0 or later. It requires ESM, N
 ONNXRUNTIME_NODE_INSTALL=skip pnpm add @huggingface/transformers@4.3.2
 ```
 
-`skip` avoids extra GPU downloads on platforms with bundled CPU binaries. The Node entry does not require Vue. Only OCR and background removal need a direct Sharp peer; Transformers.js may install Sharp transitively.
+`skip` avoids extra GPU downloads on platforms with bundled CPU binaries. The Node entry does not require Vue. OCR, background removal and image encoding for [visual search](./#/visual-search) need a direct Sharp peer. Text queries do not, although Transformers.js may install Sharp transitively.
 
 Provision one of these revisions under `modelPath/<model>/resolve/<revision>/` (default root: `./models`, resolved at construction):
 

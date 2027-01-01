@@ -4,9 +4,9 @@ import { randomUUID } from 'node:crypto'
 import { link, lstat, mkdir, open, realpath, unlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pdfAsset } from '../documents/asset.js'
-import { models } from '../models.js'
+import { clipInfo, clipModel, models } from '../models.js'
 import { ocrAssets } from '../ocrAssets.js'
-import { assetLimit, manifests, verifiedDirectory, verifyFile } from './assets.js'
+import { assetLimit, manifests, verifiedDirectory, verifiedRoot, verifyFile } from './assets.js'
 
 type FileSpec = { path: string, url: string, digest: string, limit: number }
 const ids = Object.keys(manifests) as NodeModel[]
@@ -26,16 +26,17 @@ const plan = (target: string) => {
         const dictionary = target === 'ocr-it' ? ocrAssets.it : ocrAssets.en
         return { files: [fixed(ocrAssets.core, 'ocr/'), fixed(dictionary, 'ocr/')] }
     }
-    const id = ids.find(id => id === target || id.split('/')[1] === target)
+    const id = ids.find(id => id === target || id.split('/').at(-1) === target)
     if (!id) {
         throw new RangeError('Unknown model')
     }
-    const { revision, weightsBytes } = models[id]
+    const model = id === 'clip-vision' || id === 'clip-text' ? clipInfo(id) : models[id]
+    const repository = 'repository' in model ? model.repository : id
     const files = Object.entries(manifests[id]).map(([name, digest]) => {
-        const path = `${id}/resolve/${revision}/${name}`
-        return { path, digest, url: `https://huggingface.co/${path}`, limit: assetLimit(name, weightsBytes) }
+        const path = `${repository}/resolve/${model.revision}/${name}`
+        return { path, digest, url: `https://huggingface.co/${path}`, limit: assetLimit(name, model.weightsBytes) }
     })
-    return { files, id }
+    return { files, id, model }
 }
 
 const directory = async (parent: string, name: string) => {
@@ -149,15 +150,11 @@ const modelRoot = async (modelPath: string, create: boolean) => {
     if (!modelPath.trim() || /^\w+:\/\//u.test(modelPath)) {
         throw new TypeError('Expected a local model directory')
     }
-    // A trailing separator makes lstat follow the final symbolic link.
     const path = resolve(modelPath)
     if (create) {
         await mkdir(path, { recursive: true, mode: 0o700 })
     }
-    if (!(await lstat(path)).isDirectory()) {
-        throw new TypeError('Invalid model root')
-    }
-    return realpath(path)
+    return verifiedRoot(path)
 }
 
 const installMissing = async (root: string, files: FileSpec[], signal?: AbortSignal) => {
@@ -181,13 +178,13 @@ const installMissing = async (root: string, files: FileSpec[], signal?: AbortSig
 }
 
 export const provision = async (action: 'verify' | 'install', target: string, modelPath: string, signal?: AbortSignal) => {
-    const { files, id } = plan(target)
+    const { files, id, model } = plan(target)
     const root = await modelRoot(modelPath, action === 'install')
     if (action === 'install') {
         await installMissing(root, files, signal)
     }
     if (id) {
-        await verifiedDirectory(root, id, models[id])
+        await verifiedDirectory(root, id, model)
         return
     }
     for (const file of files) {
@@ -195,16 +192,30 @@ export const provision = async (action: 'verify' | 'install', target: string, mo
     }
 }
 
+const hasInstallation = async (root: string, { id, files }: ReturnType<typeof plan>) => {
+    if (id !== 'clip-vision' && id !== 'clip-text') {
+        return exists(join(root, id ?? files.at(-1)!.path))
+    }
+    // Only config.json is shared. A tokenizer alone indicates an interrupted text install.
+    for (const { path } of files) {
+        if (!path.endsWith('/config.json') && await exists(join(root, path))) {
+            return true
+        }
+    }
+    return false
+}
+
 export const verifyInstalled = async (modelPath: string) => {
     const root = await modelRoot(modelPath, false)
     const installed: string[] = []
     for (const target of targets) {
-        const { id, files } = plan(target)
-        const marker = id ?? files.at(-1)!.path
-        if (await exists(join(root, marker))) {
+        if (await hasInstallation(root, plan(target))) {
             await provision('verify', target, root)
             installed.push(target)
         }
+    }
+    if (await exists(join(root, clipModel)) && !installed.some(target => target.startsWith('clip-'))) {
+        throw new Error('Missing local CLIP weights')
     }
     if (!installed.length || (await exists(join(root, 'ocr')) && !installed.some(target => target.startsWith('ocr-')))) {
         throw new Error('Missing local assets')

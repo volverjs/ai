@@ -32,6 +32,7 @@ export { MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, type Transcript, TRANSCRIPTION_SAMP
 export type { GlossaryOptions, LanguagePrediction, TranslationGlossary, TranslationPair } from '../types/translation.js'
 export type { NodeEmbeddingModel, NodeImageModel, NodeTranscriptionModel, NodeTranslationModel } from './assets.js'
 export * from './documents.js'
+export * from './ImageEmbedding.js'
 export * from './language.js'
 export { Ocr, type OcrOptions, type OcrRequest, Transcription, type TranscriptionInput, type TranscriptionOptions, type TranscriptionRequest } from './media.js'
 

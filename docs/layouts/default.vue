@@ -59,6 +59,11 @@ const mainMenu = [{
         to: '/semantic-search',
         isNew: true,
         isDraft: false,
+    }, {
+        name: 'Visual search',
+        to: '/visual-search',
+        isNew: true,
+        isDraft: false,
     }],
 }, {
     name: 'Examples',
@@ -95,6 +100,11 @@ const mainMenu = [{
     }, {
         name: 'Semantic search',
         to: '/examples/semantic-search',
+        isNew: true,
+        isDraft: false,
+    }, {
+        name: 'Visual search',
+        to: '/examples/visual-search',
         isNew: true,
         isDraft: false,
     }],

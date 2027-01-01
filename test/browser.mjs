@@ -1,4 +1,4 @@
-import { Embedding, formatTranscript, getInferenceCapabilities, getTranslationCapabilities, LanguageDetector, models, Ocr, prepareDocument, RemoveBackground, SemanticSearch, Transcription, Translator } from '@volverjs/ai'
+import { Embedding, formatTranscript, getInferenceCapabilities, getTranslationCapabilities, ImageEmbedding, ImageSearch, LanguageDetector, models, Ocr, prepareDocument, RemoveBackground, SemanticSearch, Transcription, Translator } from '@volverjs/ai'
 import { DocumentReader } from '@volverjs/ai/documents'
 import catalog from './search-catalog.json'
 import sample from './search-sample.json'
@@ -12,6 +12,31 @@ const report = message => output.textContent += `${JSON.stringify(message)}\n`
 const check = (condition, message) => {
     if (!condition) {
         throw new Error(message)
+    }
+}
+
+const visual = async () => {
+    const encoder = new ImageEmbedding({ ...mirror, fit: 'contain' })
+    const index = new ImageSearch(encoder)
+    try {
+        const canvas = new OffscreenCanvas(384, 256)
+        const context = canvas.getContext('2d')
+        const items = []
+        for (const id of ['red', 'blue', 'green']) {
+            context.fillStyle = 'white'
+            context.fillRect(0, 0, canvas.width, canvas.height)
+            context.fillStyle = id
+            context.fillRect(107, 43, 170, 170)
+            items.push({ id, photo: await canvas.convertToBlob() })
+        }
+        await index.index(items, { id: 'id', image: 'photo' })
+        check(encoder.visionReady && !encoder.textReady, 'Unexpected CLIP initialization')
+        check((await index.search(items[0].photo))[0].id === 'red', 'Image lookup failed')
+        check((await index.search('a blue square on a white background'))[0].id === 'blue', 'Text lookup failed')
+        report({ visual: 'passed' })
+    }
+    finally {
+        encoder.terminate()
     }
 }
 
@@ -388,6 +413,9 @@ const run = async (name) => {
         }
         else if (name === 'precompiled') {
             await precompiled()
+        }
+        else if (name === 'visual') {
+            await visual()
         }
         else if (name === 'semantic' || name.startsWith('bench')) {
             await semantic(name === 'semantic' ? undefined : Number(name.slice(5)))
